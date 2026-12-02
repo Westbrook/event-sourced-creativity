@@ -1,0 +1,36 @@
+# Platform
+
+## Overview
+Platform registry of applications, canonical routes, capability taxonomy, delivery milestone creation receipt verification and lifecycle state machine, client platform session controller, and cross-workspace transition authorization.
+
+## Interface
+- `[applications.ts:APPLICATIONS]` Readonly registry of 6 `ApplicationDefinition` entries (`"creative"`, `"canvas"`, `"operations"`, `"product"`, `"knowledge"`, `"engineering"`) plus `CREATE_ROUTE_PREFIX` (`"/creative/create"`) and `SITE_ROUTE_ENTRIES`.
+- `[applications.ts:ApplicationId]` Exported types `ApplicationId`, `ApplicationAudience`, `ApplicationRole`, `ApplicationNavigationItem`, `ApplicationDefinition`, `CreativeCreationContext`, `ApplicationAccess`, `SiteRouteEntry`, and `ServerRouteResolution`.
+- `[applications.ts:applicationDefinition]` Exported lookup and routing/access functions: `applicationDefinition`, `applicationAccessible`, `navigationItemAccessible`, `authorizedApplicationHome`, `routeRequiredCapabilities`, `creativeCreationHref`, `applicationIdFromRoute`, `applicationEntryPath`, `navigationItemActive`, and `resolveServerRoute`.
+- `[capabilities.ts:FORMA_CAPABILITIES]` Exported capability list, `FormaCapability`/`CapabilityScope`/`ScopedCapability` types, capability sets (`SELF_CAPABILITIES`, `CREATOR_CAPABILITIES`, `PLATFORM_ADMIN_CAPABILITIES`, `WORKSPACE_OWNER_CAPABILITIES`), `isFormaCapability` type guard, and `capabilityScopeFor` mapper.
+- `[delivery-create-receipt.ts:readDeliveryCreateReceipt]` Exported milestone-create receipt types (`DeliveryCreateIntent`, `DeliveryCreateDecision`, `DeliveryCreateReceipt`), `deliveryCreateRequestId` validator, `deliveryCreateIntentValue` tuple builder, `deliveryCreateDigest`/`deliveryCreateIntentDigest`/`deliveryCreateAcknowledgmentDigest` SHA-256 helpers, and `readDeliveryCreateReceipt` verifier.
+- `[delivery-lifecycle.ts:DELIVERY_DECISION_STATUSES]` Exported status tuple, `DeliveryDecisionStatus` type, `canonicalDeliveryStatus` normalizer, `deliveryTransitionAllowed` predicate, and `deliveryNeedsEvidence`, `deliveryNeedsCompleteDependencies`, `deliveryNeedsReleaseAuthority` guards.
+- `[session-controller.ts:platformSession]` Exported `PlatformSession` type and `platformSession` singleton with `get()`, `subscribe(callback)`, `load(audience)`, and `reset()`.
+- `[workspace-transitions.ts:workspaceTransitionAuthorized]` Exported `WorkspaceTransitionIdentity` type and `workspaceTransitionAuthorized(current, candidate, destination)` validator.
+
+## Invariants
+- `[applications.ts:applicationAccessible]` Returns `false` if `access.role` is falsy; requires `access.canvasAccess === true` for `"canvas"`; when `access.capabilities` is omitted, grants `PLATFORM_ADMIN_CAPABILITIES` only if `(access.principalRole ?? access.role) === "admin"` else `[]`; checks any-match against `requiredCapabilities`.
+- `[applications.ts:authorizedApplicationHome]` Returns `application.home` for `"creative"`/`"canvas"`, and for specialist apps returns the first `navigationItemAccessible` href (falling back to `application.home`).
+- `[applications.ts:routeRequiredCapabilities]` Strips trailing slashes via URL parsing and enforces destination-exact capability requirements for canonical routes and legacy aliases (e.g., `"/product/evaluation/actual"` and `"/admin/events/replay"` require `["evaluation.actual.run"]`).
+- `[applications.ts:resolveServerRoute]` Returns `null` for unrecognized paths rather than falling back to an SPA route; routes only the 9 exact allowlisted paths (`"/experiences"`, `"/experiences/image"`, `"/experiences/slides"`, `"/experiences/short-story"`, `"/experiences/scene"`, `"/experiences/model3d"`, `"/experiences/storyboard"`, `"/experiences/audio"`, `"/experiences/video"`) to extensionless `entryPath: "/experiences"` (unrecognized `"/experiences/*"` paths return `null`), and validates parameterized paths via strict regexes.
+- `[applications.ts:creativeCreationHref]` Returns `"/projects"` when `projectId` is blank, picks the current non-removed document or highest `createdSequence` non-removed document in the project, or falls back to `"/studio/project"`.
+- `[capabilities.ts:isFormaCapability]` Accepts only exact string members of `FORMA_CAPABILITIES`; `[capabilities.ts:capabilityScopeFor]` maps `"self."` -> `"self"`, `"project."` -> `"project"`, `"workspace."` -> `"workspace"`, `"evaluation.synthetic."`/`"design."` -> `"synthetic"`, and all others -> `"platform"`.
+- `[delivery-create-receipt.ts:deliveryCreateRequestId]` Requires lowercase UUID v4 or v7 syntax (`/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/`).
+- `[delivery-create-receipt.ts:readDeliveryCreateReceipt]` Enforces `receipt.version === 1`, exact `requestId`/`actorUserId`/`requestDigest`/`decisionId` matches, valid UUID `decisionId` and `eventId`, safe integer `sequence >= 1`, 64-hex `acknowledgmentDigest`, non-empty trimmed `owner`, parseable `createdAt` with `updatedAt === createdAt`, exact ordered intent-tuple JSON equality, and matching SHA-256 `acknowledgmentDigest`.
+- `[delivery-lifecycle.ts:canonicalDeliveryStatus]` Accepts only `DELIVERY_DECISION_STATUSES` or historical aliases (`active` -> `running`, `blocked` -> `failed`, `ready` -> `approval_required`, `completed` -> `passed`), else `null`; `[delivery-lifecycle.ts:deliveryTransitionAllowed]` enforces the directed transition table where `"superseded"` only self-transitions.
+- `[delivery-lifecycle.ts:deliveryNeedsEvidence]` Requires evidence for `passed`/`approval_required`/`approved`/`revoked`; `[delivery-lifecycle.ts:deliveryNeedsCompleteDependencies]` requires complete dependencies for `passed`/`approval_required`/`approved`; `[delivery-lifecycle.ts:deliveryNeedsReleaseAuthority]` requires release authority for `approved`/`revoked`.
+- `[session-controller.ts:platformSession]` `load(audience)` retires any pending request for a different audience with `PlatformSessionRequestRetiredError`, deduplicates concurrent loads for the same audience, rejects non-OK responses or mismatched `body.audience`, and prevents stale async completions from mutating `current` or clearing a newer pending request.
+- `[workspace-transitions.ts:workspaceTransitionAuthorized]` Requires non-null `current` and `candidate` with identical `user.userId`, `projectContext?.organizationId`, and `projectContext?.projectAccessId`; permits only `destination === "canvas"` (if `candidate.canvas.access` is `true`) or `destination === "creative"`.
+
+## Side Effects
+- `[session-controller.ts:verifiedBootstrap]` Queries and removes `script#forma-session-bootstrap[type="application/json"]` from `document` when valid for the requested audience.
+- `[session-controller.ts:platformSession]` `load(audience)` consumes session prefetch via `consumeSessionPrefetch()`, executes `fetch("/api/session?audience=...", { credentials: "same-origin" })`, mutates module-level `current`/`pending` state, and invokes subscriber callbacks; `reset()` clears `current`, rejects pending request, removes bootstrap `<script>` from `document`, drains `consumeSessionPrefetch()`, and notifies subscribers.
+- `[delivery-create-receipt.ts:deliveryCreateDigest]` Invokes Web Crypto `crypto.subtle.digest("SHA-256", ...)` asynchronously.
+
+## Verification
+- Run: `pnpm test`

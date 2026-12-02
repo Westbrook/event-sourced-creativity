@@ -1,0 +1,51 @@
+# src
+
+## Overview
+
+Client-side browser runtime and shared domain layer for Forma. Directly hosts the SPA shell bootstrap (`main.ts`), per-application dynamic route loader (`route-loader.ts`), Vite preload-failure recovery banner (`route-load-recovery.ts`), client-side selected-output share and verified media custody clients (`selected-output-share-client.ts`, `selected-output-share-media-client.ts`), and field performance/population telemetry (`performance.ts`), while organizing application entry points, shared custom elements, reactive state, pure domain models, standalone authoring surfaces, marketing, media, sync, and UI dialogs into child packages.
+
+## Interface
+
+### Local Exports & Entry Points
+- `[main.ts:HTMLElementTagNameMap]` — Augments global `HTMLElementTagNameMap` with `"forma-shell": import("./components/forma-shell").FormaShell`; bootstraps public-share, internal platform, or default creative shell.
+- `[route-loader.ts:loadRouteComponent]` — `loadRouteComponent(path: string): Promise<unknown>` dispatching by `applicationIdFromRoute(path)` to `./apps/canvas/entry` (`loadCanvasRoute`), `./apps/operations/entry` (`loadOperationsRoute`), `./apps/product/entry` (`loadProductRoute`), `./apps/knowledge/entry` (`loadKnowledgeRoute`), `./apps/engineering/entry` (`loadEngineeringRoute`), or default `./apps/creative/entry` (`loadCreativeRoute`).
+- `[route-load-recovery.ts:routeLoadRecoveryCopy]` / `[route-load-recovery.ts:installRouteLoadRecovery]` — Localized recovery copy (`en`/`fr`/`ar`/`ja`) and Vite preload-error alert installer returning a manual show trigger.
+- `[selected-output-share-client.ts:createSelectedOutputShareClient]` — Returns a frozen `SelectedOutputShareClient` (`availability()`, `prepare(review, intentKey)`, `createPreparedMediaReader(value)`, `commit(candidateId, value)`, `list(after?)`, `revoke(shareId)`) plus exported types `SelectedOutputShareLease`, `SelectedOutputShareClientOptions`, `SelectedOutputShareMetadata`, `SelectedOutputSharePrepared`, `SelectedOutputShareCommitted`, `SelectedOutputSharePage`, and `SelectedOutputShareClient`.
+- `[selected-output-share-media-client.ts:readSelectedOutputShareSourceMedia]` / `[selected-output-share-media-client.ts:createSelectedOutputShareTokenMediaReader]` / `[selected-output-share-media-client.ts:createSelectedOutputSharePreparedMediaReader]` / `[selected-output-share-media-client.ts:accessVerifiedSelectedOutputShareMedia]` / `[selected-output-share-media-client.ts:disposeVerifiedSelectedOutputShareMedia]` / `[selected-output-share-media-client.ts:withVerifiedSelectedOutputShareMediaBytes]` — Verified media readers, opaque `VerifiedSelectedOutputShareMedia` handle accessors, exported types `SelectedOutputShareMediaControls`, `SelectedOutputShareReadMedia`, and `SelectedOutputShareMediaSource`, and byte-budget constants `SELECTED_OUTPUT_SHARE_MEDIA_BUDGET_BYTES` (256 MiB) and `SELECTED_OUTPUT_SHARE_MEDIA_READ_TIMEOUT_MS` (30,000 ms).
+- `[performance.ts:performanceRouteFamily]` / `[performance.ts:performanceRouteSurface]` / `[performance.ts:beginRoutePopulation]` / `[performance.ts:recordRouteHistoryProfile]` / `[performance.ts:recordPrivateContentState]` / `[performance.ts:recordSessionReady]` / `[performance.ts:recordEventPage]` / `[performance.ts:recordPopulationSource]` / `[performance.ts:completeRoutePopulation]` / `[performance.ts:completeBackgroundHydration]` — Route family/surface classification, Web Vitals/resource observation, and route population completion markers.
+
+### Subdirectories
+- [./apps/EGM.md](./apps/EGM.md) — Independently owned application entry points (`canvas`, `creative`, `engineering`, `knowledge`, `laboratory`, `operations`, `product`, `public-share`).
+- [./canvas/EGM.md](./canvas/EGM.md) — Spatial Canvas workspace (`<forma-canvas-surface>`), CRDT/event folds, outcome arrangements, facets, cross-tab presence, and viewport preferences.
+- [./components/EGM.md](./components/EGM.md) — Shared shells, workspaces, studios, assistants, memory, output hosts, presentations, share views, media/3D editors, and `./components/design-system/EGM.md` primitives/localization.
+- [./experiences/EGM.md](./experiences/EGM.md) — 8-output context-authoring experience catalog, deterministic compiler, intake runtime, native-DOM UI, output-binding/sponsor clients, and cryptographic retained-result verification.
+- [./marketing/EGM.md](./marketing/EGM.md) — Public marketing routing, responsive asset manifests, localized catalogs/audience profiles, and standalone progressive-enhancement runtime.
+- [./media/EGM.md](./media/EGM.md) — Client-side WebP cover extraction, server-verified cover fetch/upload, and live render-completion warming for MP4 videos.
+- [./model/EGM.md](./model/EGM.md) — Shared predominantly pure TypeScript domain layer (242 modules) for event folds, prompt/context/memory policies, artifacts/jobs/budgets, output requirements/delivery archives, presentations/PDF, shares, and media/3D validators.
+- [./platform/EGM.md](./platform/EGM.md) — Application registry, canonical route resolution, capability taxonomy, delivery-receipt verification, platform session controller, and cross-workspace transition authorization.
+- [./state/EGM.md](./state/EGM.md) — Central reactive `FormaStore` singleton, IndexedDB account caches, authorization/source-ownership generation fences, durable event sync, output-requirements/outcome-desk controllers, and private memory/containment clients.
+- [./still/EGM.md](./still/EGM.md) — Standalone Still authoring application (`<still-app>`), `StillClient`, Jev decision engine, creation/context/use-in flows, telemetry, viewers, developer consoles, and `./still/motion/EGM.md` toolbar motion.
+- [./sync/EGM.md](./sync/EGM.md) — IndexedDB-backed device-local offline write-ahead queue (`canvasOfflineQueue`) for Canvas event batches with scope isolation and source-retirement fencing.
+- [./ui/EGM.md](./ui/EGM.md) — Native modal dialog prompt (`chooseSharedIdeaEdit`) for shared-idea edit vs. fork choices.
+
+## Invariants
+
+- `[main.ts:share]` — Public-share shell (`<forma-public-share>`) activates strictly on `/share` or `/share/*`; internal platform shell (`<forma-platform-shell>`) activates for `operations`, `product`, `knowledge`, and `engineering`; all other routes mount `<forma-shell>`.
+- `[route-loader.ts:loadRouteComponent]` — Uses separate static dynamic-import branches per application so Vite emits isolated chunks, falling back to `./apps/creative/entry`.
+- `[route-load-recovery.ts:installRouteLoadRecovery]` — Renders at most one connected `role="alert"` manual-popover notice without stealing focus or auto-reloading, deferring until `DOMContentLoaded` if `owner.body` is absent.
+- `[selected-output-share-client.ts:createSelectedOutputShareClient]` / `[selected-output-share-client.ts:read]` / `[selected-output-share-client.ts:prepare]` / `[selected-output-share-client.ts:commit]` — Enforces canonical `http:`/`https:` origin, plain-object own-data schemas, strict regex validation (identifiers `/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u`, base64url cursors `/^[A-Za-z0-9_-]{1,320}$/u`, 32-char tokens `/^[A-Za-z0-9_-]{32}$/u`, ISO-8601 timestamps, 64-hex SHA-256 digests), liveness/epoch/monotonic-deadline fencing, bounded non-redirected `same-origin`/`no-store`/`no-referrer` JSON fetches (8 KiB request cap; per-endpoint response caps), WeakMap-owned prepared preview references, and unified `Error("selected_output_share_unavailable")` failures.
+- `[selected-output-share-media-client.ts:reserve]` / `[selected-output-share-media-client.ts:readFile]` / `[selected-output-share-media-client.ts:withVerifiedSelectedOutputShareMediaBytes]` — Enforces global 256 MiB byte budget (`3x` peak reservation during read/digest/Blob creation, `1x` retained, `2x` during byte extraction), 30 s read timeout, 65,536-chunk cap, exact `content-type`/`content-length`/SHA-256 verification, opaque WeakMap handle ownership, and zero-filling of `Uint8Array` buffers in `finally`.
+- `[performance.ts:recordApiResource]` / `[performance.ts:completeRoutePopulation]` / `[performance.ts:excluded]` — Records at most 80 normalized same-origin `/api/*` entries (excluding `/api/performance`), completes each surface at most once per population (bounded to 480 retries), clamps metrics, and omits `POST /api/performance` on excluded surfaces (`share`, `knowledge`, product evaluation/replay/adapter views) or under impersonation.
+
+## Side Effects
+
+- `[main.ts:import]` / `[main.ts:root]` — Imports root stylesheets and `locale-bootstrap` on module load, installs Vite preload recovery, replaces `<forma-shell>` for share/internal routes, and dynamically imports the selected shell entry.
+- `[route-loader.ts:loadRouteComponent]` — Dynamically imports the matched `./apps/<app>/entry` module and runs its route loader.
+- `[route-load-recovery.ts:installRouteLoadRecovery]` / `[route-load-recovery.ts:show]` — Registers `vite:preloadError` and optional `DOMContentLoaded` listeners, appends `<section class="route-load-recovery">` to `document.body`, opens its popover, and reloads on button click.
+- `[selected-output-share-client.ts:read]` / `[selected-output-share-client.ts:candidate]` — Sends HTTP `GET`/`POST`/`DELETE` requests to `/api/selected-output-shares*`, runs Web Crypto SHA-256 digests, attaches `AbortSignal` listeners, and mutates closure preview/consumption state.
+- `[selected-output-share-media-client.ts:readFile]` / `[selected-output-share-media-client.ts:disposeVerifiedSelectedOutputShareMedia]` / `[selected-output-share-media-client.ts:withVerifiedSelectedOutputShareMediaBytes]` — Issues `GET` requests for source/prepared/token media, schedules timeout timers, computes SHA-256 digests, allocates Blobs, mutates module-level `reservedBytes` and WeakMap ownership state, and zeroes byte buffers in `finally`.
+- `[performance.ts:installFieldMetrics]` / `[performance.ts:completeRoutePopulation]` — Registers browser `PerformanceObserver` instances on load, mutates module metrics and `document.documentElement.dataset.forma*`, calls `performance.mark`, logs `[forma-performance]`, dispatches `CustomEvent("forma-performance")`, and sends `keepalive` `POST /api/performance` requests when permitted.
+
+## Verification
+
+- Run: `pnpm test`

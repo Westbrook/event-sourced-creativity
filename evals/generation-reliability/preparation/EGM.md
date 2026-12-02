@@ -1,0 +1,72 @@
+# Generation Reliability Preparation Subsystem
+
+## Overview
+Offline-verified and feature-flagged preparation subsystem (H4/H5) that freezes personal-administrator document snapshots, seals and validates single-shot OpenAI Responses creative-direction requests, enforces atomic SQLite/D1 schema, budget, and custody guards, checkpoints single-submission provider transport, and reconciles verified billing charges and lifecycle holds without exposing product routes or live enablement.
+
+## Interface
+- `[check-evidence.mjs:module_entrypoint]` Standalone CLI verification script checking SHA-256 hashes and offline identity of `docs/evidence/generation-h4/verification.json`.
+- `[check-schema.mjs:--write]` Standalone CLI script building an in-memory SQLite DB from `drizzle/*.sql`, `db/generation-study.pending.sql`, and `db/generation-preparation.pending.sql` to verify or (`--write`) regenerate `schema-contract.mjs`.
+- `[contract.mjs:LIMITS]` Exported frozen numeric limits (`sourceBytes: 1048576`, `requestBytes: 32000`, `responseBytes: 1048576`, `privateBytes: 3145728`, `privateWrites: 3`, `retentionDays: 30`, `deadlineMs: 120000`, `outputTokens: 1200`, `originalReads: 2`).
+- `[contract.mjs:INVENTORY]` Exported frozen operational inventory (`plannerPosts: 1`, `sourceWrites: 1`, `requestWrites: 1`, `responseWrites: 1`, `originalReads: 2`, `cleanupAttempts: 1`, zero secondary/retry/artifact writes).
+- `[contract.mjs:fail]` Exported helper throwing `Error(code)`.
+- `[contract.mjs:integer]` Exported predicate validating non-negative safe integers.
+- `[contract.mjs:identifier]` Exported predicate validating strings matching `/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$/`.
+- `[contract.mjs:parseExact]` Exported bounded, well-formed, unique-key JSON parser.
+- `[contract.mjs:capturePreparation]` Exported function building and sealing an `h4-preparation-v1` envelope (`seal('preparation', ...)`) from trusted source bytes, config, `payerId`, `runtimeHash`, `locale`, and `outputTargetInstructions`.
+- `[contract.mjs:validatePreparation]` Exported function verifying preparation seal, canonical rebuild against `sourceBytes`, and source/config expiration.
+- `[contract.mjs:operationId]` Exported deterministic `h4-<hash>` identifier derived from payer, source provenance, request hash, config, and `runtimeHash`.
+- `[contract.mjs:financialScope]` Exported function building canonical financial scope metadata bound to a preparation plan.
+- `[contract.mjs:validateDirection]` Exported function validating raw direction JSON strictly against `OPENAI_IMAGE_DIRECTION_SCHEMA`.
+- `[contract.mjs:usageReceipt]` Exported function extracting validated `{ input_tokens, output_tokens, total_tokens }` or returning `null`.
+- `[contract.mjs:inspectResponse]` Exported function classifying provider HTTP status and parsed response body into outcomes (`usable`, `unknown`, `incomplete`, `invalid`, `model_unqualified`, `refused`, `usage_missing_or_exceeded`).
+- `[contract.mjs:conditionalEstimate]` Exported function computing conservative microusd estimates from sealed plan and qualified rate evidence without calling any token-counting API.
+- `[external-guard.mjs:preparationGuards]` Exported async function checking optional `generation_preparation_*` schema installation/parity and returning `{ installed, identity, holds }` SQL guards.
+- `[external-guard.mjs:externalGuard]` Exported async function building the shared H3/H4 SQL guard blocking concurrent or unsettled purchases across `cost_budget_reservations`, `budget_reservations`, `output_provider_calls`, `document_jobs`, and `consequential_execution_steps`.
+- `[financial-adapter.mjs:preparationFinancialCompletion]` Exported async function evaluating preparation financial completion via `financialCompletion(..., 'preparation')`.
+- `[financial-adapter.mjs:createPreparationFinancialWriter]` Exported server-only factory requiring injected `verifyEvidence`, returning frozen `{ appendCharge, appendReconciliation }`.
+- `[native-host.mjs:createPreparationHost]` Exported server-only factory `(env, { plan })` returning frozen `{ execute, recover, reconcile, cleanup }` gated by `env.FORMA_GENERATION_PREPARATION_ENABLED === '1'` on `execute` and `reconcile`.
+- `[schema-contract.mjs:schemaRows]` Exported generated snapshot array of 31 expected `main.sqlite_schema` rows (`generation_preparation_*`: 5 tables, 1 view, 1 partial unique index, 24 triggers).
+- `[source-freeze.mjs:FREEZE_PRODUCER]` Exported constant `'continueOutputTrustedContext:h5-v1'`.
+- `[source-freeze.mjs:resolveFreezeConfiguration]` Exported function resolving and validating server-only `env.FORMA_PREPARATION_CONFIG` against `OPENAI_MODEL`, `OPENAI_PROJECT`, and `FORMA_PREPARATION_CREDENTIAL_BINDING`.
+- `[source-freeze.mjs:createSourceFreezeAdapter]` Exported server-only factory returning frozen `{ freezeSource, readPrivateFreeze }` gated by `env.FORMA_GENERATION_SOURCE_FREEZE_ENABLED === '1'`.
+- `[transport.mjs:submitPreparation]` Exported single-shot POST transport `(plan, { fetchOnce, signal, checkpoint })` that checkpoints headers and bounded receipt before classifying the response.
+
+## Invariants
+- `[check-evidence.mjs:digest]` Requires every tracked file in `evidence.files` and historical artifact in `evidence.preserved` to match its SHA-256 (`h4_review_source_changed:*`, `h4_historical_evidence_changed:*`), and `captureId === 'h4-offline:' + digest(JSON.stringify(evidence.files))` with `providerCalls === 0`, `actualRequest === null`, `actualOutput === null` (`h4_evidence_identity`).
+- `[check-schema.mjs:target]` Without `--write`, throws if `schema-contract.mjs` differs from in-memory SQLite `generation_preparation_*` schema output.
+- `[contract.mjs:parseExact]` Rejects non-strings, ill-formed UTF-16, payloads exceeding `limit` bytes, or JSON with duplicate keys (`preparation_invalid_bytes`).
+- `[contract.mjs:capturePreparation]` Enforces object snapshot shape, valid source provenance identifiers, `complete === true`, `scope === 'personal-administrator'`, `frozenAt < expiresAt`, exact endpoint `'https://api.openai.com/v1/responses'`, `serviceTier === 'standard'`, valid `modelBasis` (`'configured OPENAI_MODEL'` or `'application-default'`), valid `payerId` and 64-hex `runtimeHash`, and request body `<= LIMITS.requestBytes`.
+- `[contract.mjs:validatePreparation]` Requires valid `'preparation'` seal, exact canonical rebuild equality against `sourceBytes` (`preparation_source_request_mismatch`), and unexpired `source.expiresAt` and `config.expiresAt` (`preparation_expired`).
+- `[contract.mjs:validateDirection]` Enforces exact `OPENAI_IMAGE_DIRECTION_SCHEMA` keyset, non-empty trimmed strings, and array `minItems`/`maxItems` bounds (`preparation_direction_shape`).
+- `[contract.mjs:usageReceipt]` Requires non-negative safe integers satisfying `input_tokens + output_tokens === total_tokens`.
+- `[contract.mjs:inspectResponse]` Requires HTTP 2xx with no `body.error`, `status === 'completed'` with no `incomplete_details`, exact `body.model === plan.config.model` (`model_unqualified`), non-empty `output`, no content inside `reasoning` items, completed assistant messages with one `output_text` and no refusals, valid direction schema, and `usage.output_tokens <= LIMITS.outputTokens`.
+- `[contract.mjs:conditionalEstimate]` Requires valid unexpired preparation seal and qualified rate evidence matching `model`, `accountId`, `region`, `serviceTier === 'standard'`, future `expiresAt`, positive finite rates, and truthy `evidenceRef` (`preparation_rates_unqualified`).
+- `[external-guard.mjs:preparationGuards]` Throws `preparation_schema_unavailable` on schema query failure and `preparation_schema_uninstalled` if installed `generation_preparation_*` objects differ from `schemaRows`.
+- `[external-guard.mjs:externalGuard]` Blocks preparation admission while any unsettled `cost_budget_reservations`, `budget_reservations`, `output_provider_calls`, active/uncertain/uncosted `document_jobs`, or unsettled `consequential_execution_steps` exist for the owner.
+- `[financial-adapter.mjs:createPreparationFinancialWriter]` Requires function `verifyEvidence`, unchanged `env.DB`, matching existing operation binding, and verifier confirmation (`verified === true`, canonical binding equality, `recordHash === hash(record)`, `classification === 'verified-incurred-charge'`).
+- `[financial-adapter.mjs:appendCharge]` Validates exact 10-column record shape, non-negative safe integers, non-future `recorded_at`, and exact `provider_request_id`/`receipt_hash`/`scope_hash` match; allows idempotent reuse only on exact canonical match (`preparation_charge_conflict`) and requires `changes === 1`.
+- `[native-host.mjs:createPreparationHost]` Enforces unchanged `env.DB === db` across awaits (`preparation_database_changed`); `execute` and `reconcile` return `action: 'disabled'` unless `env.FORMA_GENERATION_PREPARATION_ENABLED === '1'`.
+- `[native-host.mjs:access]` Enforces exact `schemaRows` match, authorized unexpired grant matching plan/source/config/runtime/authority, live env config parity (non-recovery), private-content/Memory/project isolation and byte bounds, no active study or preparation lifecycle holds (non-recovery), `validatePreparation`, `validateFinancialPolicy`, and `grant.token_allowance >= plan.request.byteLength + 4096 + LIMITS.outputTokens`.
+- `[native-host.mjs:reserve]` Enforces single original purchase per `operationId(plan)` and atomic admission under `a.guards`, `externalGuard`, `stopped = 0`, and active token/cost/lifecycle reservation assertions.
+- `[native-host.mjs:retain]` Enforces `private_bytes + size <= LIMITS.privateBytes` and `private_writes < LIMITS.privateWrites` atomically for `source`, `request`, and `response` copies.
+- `[native-host.mjs:checkpoint]` Permits only `intent`/`received` operations, rejects conflicting `provider_request_id` or `receipt_hash` (`preparation_receipt_conflict`), and requires `changes === 1`.
+- `[native-host.mjs:execute]` Transitions `reserved` -> `intent` irreversibly only after `private_writes = 2` and `stopped = 0`; never retries or resets intent; holds on prior purchase, post-intent stop, missing credential, or error, and always holds after response capture awaiting human review and reconciliation.
+- `[native-host.mjs:recover]` Enforces `original_reads < LIMITS.originalReads` and verifies all 3 evidence slots (`source`, `request`, `response`) against SHA-256, scope, and Memory guards, recording `custody_failed = 1` hold on failure.
+- `[native-host.mjs:reconcile]` Requires verified charge matching `provider_request_id`, `receipt_hash`, and `scope_hash`, sealed `'financial-policy'`, and `providerSettled && remainingUncertaintyMicrousd === 0` before settling budgets; marks `'completed'` only when custody is intact, `outcome === 'usable'`, `nextPurchaseEligible` is true, and settled usage `<=` reserved.
+- `[native-host.mjs:cleanup]` Requires payer auth, `Date.now() >= Date.parse(op.expires_at)` (`preparation_cleanup_not_due`), and single attempt (`cleanup_attempts = 0` -> `1`), deleting only expired `private_content` copies while retaining financial records.
+- `[schema-contract.mjs:schemaRows]` SQLite triggers/constraints enforce single non-completed operation per owner, block external token/cost reservations during open operations or lifecycle holds, preserve immutability of grants/operations/evidence/charges/reconciliations/reservations, enforce monotonic reconciliation chaining and finality, and gate settlement and `status = 'completed'` on verified reconciliation.
+- `[source-freeze.mjs:resolveFreezeConfiguration]` Requires `FORMA_PREPARATION_CONFIG` parity with `OPENAI_MODEL` (default `'gpt-5.6-terra'`), `modelBasis`, `OPENAI_PROJECT ?? null`, endpoint `'https://api.openai.com/v1/responses'`, `serviceTier === 'standard'`, valid identifiers, `credentialBinding === env.FORMA_PREPARATION_CREDENTIAL_BINDING`, and strictly future `expiresAt` (`freeze_configuration_unqualified`).
+- `[source-freeze.mjs:createSourceFreezeAdapter]` Gated by `env.FORMA_GENERATION_SOURCE_FREEZE_ENABLED === '1'`; enforces personal scope, complete verified source, exclusion of Memory-assisted facts, memory/`private_content`/`content_ref` properties, pins, external references, and preference events, `<= LIMITS.sourceBytes` for source and receipt, future minimum `expiresAt`, atomic two-row custody commit, full binding check on read, and unchanged `env.DB`.
+- `[transport.mjs:submitPreparation]` Enforces single POST with `redirect: 'error'`, deterministic `X-Client-Request-Id`, `headers` checkpoint before body read, `LIMITS.responseBytes` cap via `readStudyBody`, and `receipt` checkpoint before returning classification.
+
+## Side Effects
+- `[check-evidence.mjs:module_entrypoint]` Reads `docs/evidence/generation-h4/verification.json` and referenced repository files, logs JSON summary to stdout, and throws on mismatch.
+- `[check-schema.mjs:module_entrypoint]` Reads `drizzle/*.sql`, pending SQL files, and `schema-contract.mjs`; opens/closes an in-memory SQLite DB; overwrites `schema-contract.mjs` when `--write` is passed; logs status to stdout.
+- `[external-guard.mjs:preparationGuards]` Executes a read-only SQL query against `db` (`main.sqlite_schema`).
+- `[financial-adapter.mjs:createPreparationFinancialWriter]` Queries `generation_preparation_operations`/`generation_preparation_charges`, inserts into `generation_preparation_charges` (`appendCharge`), writes reconciliations via `appendVerifiedReconciliation` (`appendReconciliation`), and invokes caller-supplied `verifyEvidence`.
+- `[native-host.mjs:createPreparationHost]` Reads/writes D1 tables (`generation_preparation_*`, `private_content`, `budget_reservations`, `cost_budget_reservations`), deletes expired `private_content` rows in `cleanup`, performs outbound HTTP `fetch` to the OpenAI Responses API with `env.OPENAI_API_KEY` (and optional `OpenAI-Project`) in `execute`, and reads `env` feature flags/config.
+- `[source-freeze.mjs:createSourceFreezeAdapter]` Reads DB and trusted context, writes two `private_content` rows (`ref` and `${ref}:freeze`) atomically in `freezeSource`, and reads `env` flags/config.
+- `[transport.mjs:submitPreparation]` Executes outbound HTTP POST via caller-supplied `fetchOnce`, consumes response stream via `readStudyBody`, and invokes caller-supplied `checkpoint` twice (`headers` and `receipt`).
+
+## Verification
+- Run: `pnpm test`
