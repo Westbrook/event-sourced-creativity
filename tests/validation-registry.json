@@ -87,6 +87,7 @@
     "tests/audio-v8-provider-result-observation.test.mjs": "source",
     "tests/audio-v8-recovery-financial-observation.test.mjs": "runtime",
     "tests/audio.test.mjs": "source",
+    "tests/auth-workos.test.ts": "runtime",
     "tests/authored-output-reveal-d2-ownership.test.mjs": "runtime",
     "tests/authored-output-reveal.test.mjs": "runtime",
     "tests/brief.test.mjs": "source",
@@ -1551,7 +1552,7 @@
       "reason": "Replaces the imported fixture dist worker reference with worker/index.ts before executing it."
     }
   },
-  "classificationInput": "98aa7508e15efb61c7e84db75e6a45e3a213189689f6ee1e985e60da0b48b5e0",
+  "classificationInput": "c01e23fb1554fb57d1f52f8b9c26e8b4e197567461d36247c2a50367907b0f35",
   "browserConfigs": [
     "playwright.a11y.config.mjs",
     "playwright.activity-accounting-lifetime.config.mjs",
@@ -1657,9 +1658,11 @@
     "evals/generation-reliability/native-host/check-schema.mjs",
     "evals/generation-reliability/preparation/check-evidence.mjs",
     "evals/generation-reliability/preparation/check-schema.mjs",
+    "build/EGM.md",
     "build/clean-dist.mjs",
     "build/memory-migration-release.json",
     "build/release-migrations.ts",
+    "build/route-entries-vite-plugin.ts",
     "build/sites-vite-plugin.ts"
   ],
   "testImportExceptions": {
@@ -2284,6 +2287,13 @@
       "lane": "source",
       "command": "node scripts/validation.mjs source tests/audio.test.mjs",
       "resource": "isolated Node process",
+      "evidence": "Named positive and negative cases in this suite; TAP leaf outcomes and timings in the run receipt"
+    },
+    "tests/auth-workos.test.ts": {
+      "owner": "Forma domain maintainer: auth",
+      "lane": "runtime",
+      "command": "node scripts/validation.mjs runtime tests/auth-workos.test.ts",
+      "resource": "isolated Node/SQLite/Worker runtime",
       "evidence": "Named positive and negative cases in this suite; TAP leaf outcomes and timings in the run receipt"
     },
     "tests/authored-output-reveal-d2-ownership.test.mjs": {
@@ -12735,6 +12745,7 @@
     {
       "file": "scripts/validation.mjs",
       "flags": [
+        "FORMA_SITES_RELEASE_CHECK",
         "FORMA_SOURCE_ROOT"
       ],
       "owner": "Maintainer of the named test/config/tool",

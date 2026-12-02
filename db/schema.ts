@@ -681,6 +681,7 @@ export const users = sqliteTable(
     role: text("role").notNull().default("creator"),
     consentVersion: text("consent_version"),
     consentedAt: text("consented_at"),
+    sessionVersion: integer("session_version").notNull().default(1),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -2919,3 +2920,70 @@ export const stillActionObservations=sqliteTable('still_action_observations',{
 export const stillActionGoals=sqliteTable('still_action_goals',{
  goalId:text('goal_id').primaryKey().notNull(),ownerId:text('owner_id').notNull(),scopeKey:text('scope_key').notNull(),contentId:text('content_id').notNull(),status:text('status').notNull(),createdAt:text('created_at').notNull(),expiresAt:text('expires_at').notNull(),
 },table=>[uniqueIndex('idx_still_action_goals_active').on(table.ownerId,table.scopeKey).where(sql`status='active'`),index('idx_still_action_goals_expiry').on(table.expiresAt),check('still_action_goal_status',sql.raw("status IN ('active','completed','abandoned')"))]);
+
+/** Short-lived PKCE/state records for WorkOS AuthKit OIDC sign-in callbacks. */
+export const authOauthStates = sqliteTable(
+  "auth_oauth_states",
+  {
+    stateHash: text("state_hash").primaryKey().notNull(),
+    pkceVerifier: text("pkce_verifier").notNull(),
+    returnTo: text("return_to").notNull(),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+  },
+  (table) => [index("idx_auth_oauth_states_expires_at").on(table.expiresAt)],
+);
+
+/** Companion queue ownership tombstones for ordinary Still image jobs. */
+export const ordinaryImageOutbox = sqliteTable(
+  "ordinary_image_outbox",
+  {
+    jobId: text("job_id").primaryKey().notNull().references(() => documentJobs.jobId),
+    ownerId: text("owner_id").notNull(),
+    streamId: text("stream_id").notNull(),
+    correlationId: text("correlation_id").notNull(),
+    createdAt: text("created_at").notNull(),
+    nextCheckAt: text("next_check_at").notNull(),
+    recoveryChecks: integer("recovery_checks").notNull().default(0),
+    closedAt: text("closed_at"),
+    resolution: text("resolution"),
+  },
+  (table) => [
+    index("ordinary_image_outbox_due").on(table.closedAt, table.nextCheckAt),
+    check("ordinary_image_outbox_recovery_checks", sql.raw("recovery_checks BETWEEN 0 AND 3")),
+  ],
+);
+
+/** Per-step structured Cron execution receipts for SRE observability. */
+export const cronRunReceipts = sqliteTable(
+  "cron_run_receipts",
+  {
+    runId: text("run_id").primaryKey().notNull(),
+    cron: text("cron").notNull(),
+    step: text("step").notNull(),
+    ok: integer("ok").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    errorCode: text("error_code"),
+    recordedAt: text("recorded_at").notNull(),
+  },
+  (table) => [
+    index("idx_cron_run_receipts_step_recorded").on(table.step, table.recordedAt),
+    check("cron_run_receipts_ok", sql.raw("ok IN (0, 1)")),
+  ],
+);
+
+/** Dead-letter queue incident records for operator alerting and replay. */
+export const queueDlqIncidents = sqliteTable(
+  "queue_dlq_incidents",
+  {
+    incidentId: text("incident_id").primaryKey().notNull(),
+    queueName: text("queue_name").notNull(),
+    jobId: text("job_id").notNull(),
+    attempts: integer("attempts").notNull(),
+    lastStatus: integer("last_status"),
+    errorCode: text("error_code"),
+    recordedAt: text("recorded_at").notNull(),
+    resolvedAt: text("resolved_at"),
+  },
+  (table) => [index("idx_queue_dlq_incidents_unresolved").on(table.resolvedAt, table.recordedAt)],
+);

@@ -76,8 +76,8 @@ async function provisionUser(request: Request, env: WorkerEnv, organizationId: s
   const userId = String(body.userId ?? "").trim();
   const email = String(body.email ?? "").trim().toLowerCase();
   const displayName = String(body.displayName ?? email.split("@")[0] ?? "").trim().slice(0, 100);
-  const source = String(body.authenticationSource ?? "openai-workspace");
-  if (!userId || userId.length > 160 || !emailValid(email) || !displayName || !["openai-workspace", "cloudflare-access", "local-development"].includes(source)) {
+  const source = String(body.authenticationSource ?? "forma-session");
+  if (!userId || userId.length > 160 || !emailValid(email) || !displayName || !["forma-session", "openai-workspace", "cloudflare-access", "local-development"].includes(source)) {
     return Response.json({ error: "valid_provisioned_identity_required" }, { status: 400 });
   }
   if(userId===operator.userId||email===operator.email.toLowerCase())return Response.json({error:"organization_owner_provisioning_forbidden"},{status:409});

@@ -90,7 +90,7 @@ async function build(requireExisting = false) {
     for (const step of [
       ['cem', ['scripts/generate-custom-elements-manifest.mjs']],
       ['i18n', ['--experimental-strip-types', 'scripts/check-system-localization.mjs']],
-      ['schema', ['scripts/generate-memory-schema-repair.mjs', '--check']],
+      ...(process.env.FORMA_SITES_RELEASE_CHECK === '1' ? [['schema', ['scripts/generate-memory-schema-repair.mjs', '--check']]] : []),
       ['clean', ['build/clean-dist.mjs']],
     ]) await execute({ id: step[0], command: process.execPath, args: step[1] });
     const prepared = fingerprint(root);

@@ -98,4 +98,37 @@ export const platformSession = {
     void Promise.resolve(consumeSessionPrefetch()).catch(() => {});
     listeners.forEach((callback) => callback());
   },
+  async signOut(redirectTo = "/marketing") {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // Clear local session state even if network request fails.
+    }
+    this.reset();
+    try {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel("forma-auth-session-v1");
+        channel.postMessage({ type: "logout" });
+        channel.close();
+      }
+    } catch {
+      // Ignore BroadcastChannel errors in restricted contexts.
+    }
+    if (typeof location !== "undefined" && typeof location.assign === "function") {
+      location.assign(redirectTo);
+    }
+  },
 };
+
+if (typeof window !== "undefined" && typeof BroadcastChannel === "function") {
+  try {
+    const authChannel = new BroadcastChannel("forma-auth-session-v1");
+    (authChannel as unknown as { unref?: () => void }).unref?.();
+    authChannel.addEventListener("message", (event) => {
+      const data = event.data as { type?: unknown } | null;
+      if (data?.type === "logout") platformSession.reset();
+    });
+  } catch {
+    // Ignore restricted BroadcastChannel environments.
+  }
+}

@@ -200,10 +200,10 @@ function maintenancePrincipalRow(row:Record<string,unknown>,id:string){
       &&["owner","editor","viewer"].includes(String(project.role)))
     &&maintenanceList(row.identity_policies_json,policy=>maintenanceKeys(policy,["organizationId","authenticationSource","allowedDomainsJson",
       "requireMfa","version","bindingStatus","bindingSource","bindingSubject","ownsData"])
-      &&maintenanceText(policy.organizationId)&&["any","openai-workspace","cloudflare-access","local-development"].includes(String(policy.authenticationSource))
+      &&maintenanceText(policy.organizationId)&&["any","forma-session","openai-workspace","cloudflare-access","local-development"].includes(String(policy.authenticationSource))
       &&(policy.requireMfa===0||policy.requireMfa===1)&&maintenanceInteger(policy.version)&&policy.version>0&&(policy.ownsData===0||policy.ownsData===1)
       &&(policy.bindingStatus===null||["active","revoked"].includes(String(policy.bindingStatus)))
-      &&(policy.bindingSource===null||["openai-workspace","cloudflare-access","local-development"].includes(String(policy.bindingSource)))
+      &&(policy.bindingSource===null||["forma-session","openai-workspace","cloudflare-access","local-development"].includes(String(policy.bindingSource)))
       &&maintenanceNullableText(policy.bindingSubject)
       &&(policy.bindingStatus===null?policy.bindingSource===null&&policy.bindingSubject===null:Boolean(policy.bindingSource&&policy.bindingSubject))
       &&typeof policy.allowedDomainsJson==="string"&&(()=>{const domains:unknown=JSON.parse(policy.allowedDomainsJson);

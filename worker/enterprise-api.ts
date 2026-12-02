@@ -29,11 +29,13 @@ const bytesFromBase64 = (value: string) => Uint8Array.from(atob(value), (charact
 const MAX_INLINE_RECOVERY_BYTES=1_500_000;
 const MAX_RECOVERY_PAYLOAD_BYTES=48*1024*1024;
 const denied = () => Response.json({ error: "access_denied" }, { status: 403 });
-const observedSource = (request: Request) => request.headers.get("oai-authenticated-user-id") && request.headers.get("oai-authenticated-user-email")
-  ? "openai-workspace"
-  : request.headers.get("cf-access-authenticated-user-email")
-    ? "cloudflare-access"
-    : "local-development";
+const observedSource = (request: Request) => /(?:^|;\s*)(?:__Host-)?forma-session=/.test(request.headers.get("cookie") ?? "")
+  ? "forma-session"
+  : request.headers.get("oai-authenticated-user-id") && request.headers.get("oai-authenticated-user-email")
+    ? "openai-workspace"
+    : request.headers.get("cf-access-authenticated-user-email")
+      ? "cloudflare-access"
+      : "local-development";
 
 async function securityPosture(env: WorkerEnv, organizationId: string, request: Request) {
   const policy = await env.DB.prepare("SELECT * FROM organization_security_policies WHERE organization_id=?").bind(organizationId).first<Record<string, unknown>>();
@@ -71,7 +73,7 @@ async function saveSecurityPolicy(request: Request, env: WorkerEnv, actor: Pilot
   const body = await request.json().catch(() => ({})) as Record<string, unknown>;
   const current = await securityPosture(env, organizationId, request);
   const source = String(body.authenticationSource ?? current.policy.authenticationSource);
-  if (!["any", "openai-workspace", "cloudflare-access", "local-development"].includes(source)) return Response.json({ error: "valid_identity_source_required" }, { status: 400 });
+  if (!["any", "forma-session", "openai-workspace", "cloudflare-access", "local-development"].includes(source)) return Response.json({ error: "valid_identity_source_required" }, { status: 400 });
   if (source !== "any" && source !== observedSource(request)) return Response.json({ error: "owner_identity_policy_lockout" }, { status: 409 });
   if (body.requireMfa === true) return Response.json({ error: "verified_mfa_attestation_unavailable" }, { status: 409 });
   const requestedDomains = body.allowedEmailDomains === undefined ? current.policy.allowedEmailDomains : body.allowedEmailDomains;

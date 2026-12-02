@@ -97,6 +97,22 @@ export interface WorkerEnv {
   FORMA_ENCRYPTION_ROOT_KEY?: string;
   FORMA_ENCRYPTION_ROOT_KEYS?: string;
   FORMA_ENCRYPTION_ROOT_KEY_VERSION?: string;
+  /** Standalone Cloudflare auth mode ("standalone") disables OpenAI edge header trust. */
+  FORMA_AUTH_MODE?: string;
+  /** Explicit non-production opt-in for localhost dev auto-authentication. */
+  FORMA_DEV_LOCAL_AUTH?: string;
+  /** Set to "false" in staging/production where wrangler d1 migrations apply owns schema state. */
+  FORMA_RUNTIME_ENSURE_SCHEMA?: string;
+  /** Versioned JSON map of HMAC-SHA256 session signing keys (separate from FORMA_ENCRYPTION_ROOT_KEYS). */
+  FORMA_AUTH_SIGNING_KEYS?: string;
+  FORMA_AUTH_SIGNING_KEY_VERSION?: string;
+  FORMA_WORKOS_CLIENT_ID?: string;
+  FORMA_WORKOS_API_KEY?: string;
+  FORMA_WORKOS_ISSUER?: string;
+  FORMA_WORKOS_REDIRECT_URI?: string;
+  FORMA_ORDINARY_IMAGE_QUEUE_PREVIOUS_SECRET?: string;
+  STILL_CREATION_PROVIDER_PREVIOUS_TOKEN?: string;
+  FORMA_SRE_ALERT_WEBHOOK_URL?: string;
 }
 
 export interface WorkerExecutionContext { waitUntil(promise: Promise<unknown>): void; }
@@ -283,6 +299,13 @@ export const PILOT_COHORT_DELETION_TRIGGER_SQL=`CREATE TRIGGER IF NOT EXISTS pil
 export function ensureSchema(env: WorkerEnv): Promise<void> {
   const initialized = initializedSchemas.get(env.DB);
   if (initialized) return initialized;
+  if (env.FORMA_RUNTIME_ENSURE_SCHEMA === "false") {
+    const ready = Promise.resolve();
+    initializedSchemas.set(env.DB, ready);
+    readySchemas.add(env.DB);
+    markOutputSchemaReady(env.DB);
+    return ready;
+  }
   const initialization = env.DB.batch<{ current: number }>([
     ...STILL_ACTION_OUTCOMES_SCHEMA.map(sql => env.DB.prepare(sql)),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS events (

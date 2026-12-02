@@ -16,7 +16,7 @@ export interface CreationVectorIndex {
 }
 export interface CreationProviderEnv {
   AI:CreationAI;VECTORS:CreationVectorIndex;STATE:D1Database;
-  CREATION_PROVIDER_ENABLED?:string;CREATION_PROVIDER_TOKEN?:string;CREATION_PROVIDER_CUSTODIES?:string;
+  CREATION_PROVIDER_ENABLED?:string;CREATION_PROVIDER_TOKEN?:string;CREATION_PROVIDER_PREVIOUS_TOKEN?:string;CREATION_PROVIDER_CUSTODIES?:string;
   CREATION_EMBEDDING_MODEL?:string;CREATION_EMBEDDING_VERSION?:string;CREATION_ORGANIZER_MODEL?:string;CREATION_ORGANIZER_VERSION?:string;
 }
 const SUPPORTED_EMBEDDINGS:Record<string,number>={'@cf/baai/bge-small-en-v1.5':384,'@cf/baai/bge-base-en-v1.5':768,'@cf/baai/bge-large-en-v1.5':1024};
@@ -27,11 +27,19 @@ const json=(v:unknown,status=200)=>Response.json(v,{status,headers:{'cache-contr
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const identifier=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=256&&!Array.from(v).some(c=>c.charCodeAt(0)<32);
 export const CREATION_PROVIDER_SCHEMA=`CREATE TABLE IF NOT EXISTS creation_provider_vectors(vector_id TEXT PRIMARY KEY,namespace TEXT NOT NULL,source_id TEXT NOT NULL,revision TEXT NOT NULL,content_hash TEXT NOT NULL,model_version TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN('preparing','submitted','ready','deleted','failed')),mutation_id TEXT,expires_at TEXT NOT NULL,updated_at TEXT NOT NULL,authority_version INTEGER NOT NULL,lease_id TEXT NOT NULL,UNIQUE(namespace,source_id))`;
+async function tokenMatches(expected:string,suppliedHash:string){
+  const expectedHash=await hash(expected);let difference=0;for(let i=0;i<expectedHash.length;i++)difference|=expectedHash.charCodeAt(i)^suppliedHash.charCodeAt(i);return difference===0;
+}
 async function allowed(request:Request,env:CreationProviderEnv){
   if(env.CREATION_PROVIDER_ENABLED!=='true'||!env.CREATION_PROVIDER_TOKEN||env.CREATION_PROVIDER_TOKEN.length<24)return false;
   const supplied=request.headers.get('x-still-creation-provider-token')??'';
   if(supplied.length>512)return false;
-  const expectedHash=await hash(env.CREATION_PROVIDER_TOKEN),suppliedHash=await hash(supplied);let difference=0;for(let i=0;i<expectedHash.length;i++)difference|=expectedHash.charCodeAt(i)^suppliedHash.charCodeAt(i);return difference===0;
+  const suppliedHash=await hash(supplied);
+  if(await tokenMatches(env.CREATION_PROVIDER_TOKEN,suppliedHash))return true;
+  if(env.CREATION_PROVIDER_PREVIOUS_TOKEN&&env.CREATION_PROVIDER_PREVIOUS_TOKEN.length>=24){
+    return tokenMatches(env.CREATION_PROVIDER_PREVIOUS_TOKEN,suppliedHash);
+  }
+  return false;
 }
 function custodyAllowed(env:CreationProviderEnv,custody:unknown){try{const values=JSON.parse(env.CREATION_PROVIDER_CUSTODIES??'[]');return identifier(custody)&&Array.isArray(values)&&values.includes(custody);}catch{return false;}}
 function partitionFrom(raw:unknown,env:CreationProviderEnv):CreationSearchPartition {

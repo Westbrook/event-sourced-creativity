@@ -103,16 +103,17 @@ test("round-trips a lossless Forma event archive", () => {
   assert.equal(imported.format, "forma-event-archive");
 });
 
-test("packages a responsive SPA and Sites metadata", async () => {
-  const [html, css, hosting] = await Promise.all([
+test("packages a responsive SPA and standalone Cloudflare config", async () => {
+  const [html, css, wrangler] = await Promise.all([
     readFile(new URL("../dist/client/index.html", import.meta.url), "utf8"),
     readFile(new URL("../src/styles.css", import.meta.url), "utf8"),
-    readFile(new URL("../dist/.openai/hosting.json", import.meta.url), "utf8"),
+    readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
   ]);
   assert.match(html, /<title>Create — Forma<\/title>/);
   assert.match(html, /forma-shell/);
   assert.match(css, /@media \(max-width: 760px\)/);
-  assert.match(hosting, /appgprj_/);
+  assert.match(wrangler, /"name":\s*"forma-app"/);
+  assert.match(wrangler, /"run_worker_first"/);
 });
 
 test("codifies and applies a gallery-first accessible design system", async () => {
@@ -216,13 +217,15 @@ test("packages first-class HTML entry points for every named application route",
   }
   const rootEntry = await readFile(new URL("../dist/client/index.html", import.meta.url), "utf8");
   const shareEntry = await readFile(new URL("../dist/client/share/index.html", import.meta.url), "utf8");
+  const wranglerConfig = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+  const routeEntriesPlugin = await readFile(new URL("../build/route-entries-vite-plugin.ts", import.meta.url), "utf8");
   assert.match(rootEntry, /data-forma-route-module="\/"/); assert.match(shareEntry, /data-forma-application="creative"/);
   assert.match(shareEntry,/<forma-public-share><\/forma-public-share>/);
   assert.match(rootEntry,/id="forma-static-session-prefetch"/);
-  assert.match(rootEntry,/\/share\(\?:\\\/\|\$\)/);
+  assert.match(rootEntry,/\(\?:share\|login\|api\\\/auth\)\(\?:\\\/\|\$\)/);
   assert.doesNotMatch(shareEntry,/forma-static-session-prefetch|fetch\("\/api\/session"\)/);
-  assert.match(config, /manifest: true/); assert.match(config, /run_worker_first: \["\/\*", "!\/assets\/\*"\]/); assert.match(worker, /resolveServerRoute\(url\.pathname\)/); assert.match(worker, /x-forma-route-family/); assert.doesNotMatch(worker, /entryPath=.*index\.html/); assert.match(applications,/resolveServerRoute/);assert.match(applications,/\/document\\\/\[\^\/\]\+/);assert.match(applications,/\/library\\\//);
-  assert.match(plugin,/SITE_ROUTE_ENTRIES/);for(const owner of ["creative","operations","product","knowledge","engineering"])assert.match(routeLoader,new RegExp(`\\./apps/${owner}/entry`));
+  assert.match(config, /manifest: true/); assert.match(config, /configPath: "\.\/wrangler\.jsonc"/); assert.match(wranglerConfig, /"run_worker_first": \["\/\*", "!\/assets\/\*"\]/); assert.match(worker, /resolveServerRoute\(url\.pathname\)/); assert.match(worker, /x-forma-route-family/); assert.doesNotMatch(worker, /entryPath=.*index\.html/); assert.match(applications,/resolveServerRoute/);assert.match(applications,/\/document\\\/\[\^\/\]\+/);assert.match(applications,/\/library\\\//);
+  assert.match(routeEntriesPlugin,/SITE_ROUTE_ENTRIES/);assert.match(plugin,/route-entries-vite-plugin/);for(const owner of ["creative","operations","product","knowledge","engineering"])assert.match(routeLoader,new RegExp(`\\./apps/${owner}/entry`));
   assert.match(shell, /addEventListener\("forma-route-changed",\s*this\.#routeChanged\)/); assert.match(shell, /loadRouteComponent\(path\)/);
   assert.match(shell,/forma-creative-application/);for(const owner of ["operations","product","knowledge","engineering"])assert.match(platformShell,new RegExp(`forma-${owner}-application`));
   assert.doesNotMatch(shell, /<forma-library|<forma-admin-events|<forma-system|<forma-focal-point-lab/);
@@ -445,8 +448,9 @@ test("lets Reference blocks prepare, adopt, and opt pixels into image generation
 });
 
 test("enforces the adopted production-pilot boundaries", async () => {
-  const [policy, adapter, shares, media, shell, schema, envExample] = await Promise.all([
+  const [policy, principalCore, adapter, shares, media, shell, schema, envExample] = await Promise.all([
     readFile(new URL("../worker/pilot-policy.ts", import.meta.url), "utf8"),
+    readFile(new URL("../worker/principal-request-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../worker/openai-adapter.ts", import.meta.url), "utf8"),
     readFile(new URL("../worker/shares-api.ts", import.meta.url), "utf8"),
     readFile(new URL("../worker/media-api.ts", import.meta.url), "utf8"),
@@ -454,7 +458,7 @@ test("enforces the adopted production-pilot boundaries", async () => {
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../.env.example", import.meta.url), "utf8"),
   ]);
-  assert.match(policy, /oai-authenticated-user-id/); assert.match(policy, /cf-access-authenticated-user-email/);
+  assert.match(policy, /resolveIdentity/); assert.match(principalCore, /resolveWorkosSession/); assert.match(principalCore, /cf-access-authenticated-user-email/);
   assert.match(policy, /pilot_terms_required/); assert.match(policy, /reserved_tokens/); assert.match(policy, /10_000_000/); assert.match(policy, /100_000_000/);
   assert.match(adapter, /api\.openai\.com\/v1\/responses/); assert.match(adapter, /\bstore\s*:\s*false\b/); assert.match(adapter, /safety_identifier/);
   assert.match(shares, /expiresHours/); assert.match(shares, /ShareLinkRevoked/); assert.match(shares, /token_hash/);

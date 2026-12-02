@@ -16,7 +16,7 @@ const workspaceDenied=()=>Response.json({error:"access_denied"},{status:403});
 const workspaceMutation=(request:Request)=>["POST","PATCH","PUT","DELETE"].includes(request.method);
 const period=()=>new Date().toISOString().slice(0,7);
 const ownerRole=(actor:PilotUser)=>actor.role==="creator"||actor.role==="admin";
-const authenticationSource=(request:Request)=>request.headers.get("oai-authenticated-user-id")&&request.headers.get("oai-authenticated-user-email")?"openai-workspace":request.headers.get("cf-access-authenticated-user-email")?"cloudflare-access":"local-development";
+const authenticationSource=(request:Request)=>(/(?:^|;\s*)(?:__Host-)?forma-session=/.test(request.headers.get("cookie")??"")?"forma-session":request.headers.get("oai-authenticated-user-id")&&request.headers.get("oai-authenticated-user-email")?"openai-workspace":request.headers.get("cf-access-authenticated-user-email")?"cloudflare-access":"local-development");
 const identityPolicyGuard=`NOT EXISTS(SELECT 1 FROM organization_security_policies security WHERE security.organization_id=? AND (
   security.require_mfa<>0 OR (security.authentication_source!='any' AND security.authentication_source<>?)
   OR NOT json_valid(security.allowed_domains_json)

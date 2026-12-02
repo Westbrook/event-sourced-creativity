@@ -1,0 +1,112 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "forma-app",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-05-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/assets/*"]
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *", "*/15 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "forma-local-d1",
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "forma-local-r2"
+    }
+  ],
+  "vars": {
+    "FORMA_DEV_LOCAL_AUTH": "true",
+    "FORMA_RUNTIME_ENSURE_SCHEMA": "true"
+  },
+  "env": {
+    "staging": {
+      "name": "forma-app-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "forma-staging-d1",
+          "database_id": "REPLACE_WITH_STAGING_D1_ID",
+          "migrations_dir": "drizzle"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "forma-staging-r2"
+        }
+      ],
+      "services": [
+        { "binding": "STILL_CREATION_SEARCH", "service": "still-creation-provider-staging" },
+        { "binding": "STILL_CREATION_ORGANIZER", "service": "still-creation-provider-staging" }
+      ],
+      "vars": {
+        "FORMA_AUTH_MODE": "standalone",
+        "FORMA_RUNTIME_ENSURE_SCHEMA": "false",
+        "FORMA_USER_COST_LIMIT_USD": "10",
+        "FORMA_WORKSPACE_COST_LIMIT_USD": "50",
+        "FORMA_USER_TOKEN_LIMIT": "250000",
+        "FORMA_ORDINARY_IMAGE_QUEUE_QUALIFIED": "",
+        "FORMA_MEMORY_ENABLED": "false",
+        "FORMA_MEMORY_PROFILE_ENABLED": "false",
+        "FORMA_MEMORY_DERIVATION_ENABLED": "false",
+        "FORMA_MEMORY_DERIVATION_PROCESSING_ENABLED": "false",
+        "FORMA_MEMORY_SCHEDULING_ENABLED": "false",
+        "STILL_UNIFIED_CREATION_ENABLED": "false",
+        "STILL_CREATION_INDEX_ENABLED": "false"
+      }
+    },
+    "production": {
+      "name": "forma-app",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "forma-production-d1",
+          "database_id": "REPLACE_WITH_PRODUCTION_D1_ID",
+          "migrations_dir": "drizzle"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "forma-production-r2"
+        }
+      ],
+      "services": [
+        { "binding": "STILL_CREATION_SEARCH", "service": "still-creation-provider" },
+        { "binding": "STILL_CREATION_ORGANIZER", "service": "still-creation-provider" }
+      ],
+      "vars": {
+        "FORMA_AUTH_MODE": "standalone",
+        "FORMA_RUNTIME_ENSURE_SCHEMA": "false",
+        "FORMA_USER_COST_LIMIT_USD": "10",
+        "FORMA_WORKSPACE_COST_LIMIT_USD": "50",
+        "FORMA_USER_TOKEN_LIMIT": "250000",
+        "FORMA_ORDINARY_IMAGE_QUEUE_QUALIFIED": "",
+        "FORMA_MEMORY_ENABLED": "false",
+        "FORMA_MEMORY_PROFILE_ENABLED": "false",
+        "FORMA_MEMORY_DERIVATION_ENABLED": "false",
+        "FORMA_MEMORY_DERIVATION_PROCESSING_ENABLED": "false",
+        "FORMA_MEMORY_SCHEDULING_ENABLED": "false",
+        "STILL_UNIFIED_CREATION_ENABLED": "false",
+        "STILL_CREATION_INDEX_ENABLED": "false"
+      }
+    }
+  }
+}

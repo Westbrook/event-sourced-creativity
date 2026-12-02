@@ -190,7 +190,7 @@ export async function principalAccessFromRow(row: Record<string, unknown>, role:
     try { domains = JSON.parse(policy.allowedDomainsJson); } catch { return true; }
     if (!Array.isArray(domains) || domains.some((domain) => typeof domain !== "string")) return true;
     if (Number(policy.requireMfa) !== 0) return true;
-    if (!["any", "openai-workspace", "cloudflare-access", "local-development"].includes(policy.authenticationSource)) return true;
+    if (!["any", "forma-session", "openai-workspace", "cloudflare-access", "local-development"].includes(policy.authenticationSource)) return true;
     if (!observed) return policy.authenticationSource !== "any" || domains.length > 0 || Boolean(policy.bindingStatus);
     if (policy.authenticationSource !== "any" && policy.authenticationSource !== observed.source) return true;
     const domain = observed.email.toLowerCase().split("@").at(-1) ?? "";

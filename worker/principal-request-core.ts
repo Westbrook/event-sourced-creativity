@@ -1,4 +1,5 @@
 import { PRINCIPAL_WITH_ACCESS_SQL, principalAccessFromRow, principalHasCapability } from "./access-policy.ts";
+import { IMPERSONATION_COOKIE_HOST_NAME, isStandaloneAuthMode, resolveWorkosSession } from "./auth-workos.ts";
 import { POLICY_VERSION } from "./policy-version.ts";
 import type { WorkerEnv } from "./runtime.ts";
 import type { PilotRole, PilotUser, PilotImpersonation } from "./pilot-policy.ts";
@@ -12,32 +13,54 @@ function decodeName(request: Request) {
   try { return decodeURIComponent(encoded); } catch { return ""; }
 }
 
-function identityFromRequest(request: Request) {
+export type PrincipalRequestIdentity = {
+  userId: string;
+  email: string;
+  displayName: string;
+  source: string;
+  sessionId?: string;
+  sessionVersion?: number;
+};
+
+function identityFromRequest(request: Request): PrincipalRequestIdentity | null {
   const url = new URL(request.url);
   const oaiId = request.headers.get("oai-authenticated-user-id");
   const oaiEmail = request.headers.get("oai-authenticated-user-email");
   if (oaiId && oaiEmail) return { userId: oaiId, email: oaiEmail.toLowerCase(), displayName: decodeName(request) || oaiEmail.split("@")[0], source: "openai-workspace" };
   // A bare cf-access-authenticated-user-email header is not a verified identity assertion.
-  // Hosted Sites authenticates visitors through its trusted OpenAI identity headers.
   if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return { userId: "dev-local-creative", email: "creative@local.forma", displayName: "Local creative", source: "local-development" };
   return null;
 }
 
+/** Canonical async identity resolver. In standalone Cloudflare mode, inbound oai-* headers are never trusted. */
+export async function resolveIdentity(request: Request, env: WorkerEnv): Promise<PrincipalRequestIdentity | null> {
+  const session = await resolveWorkosSession(request, env);
+  if (session) return session;
+  if (isStandaloneAuthMode(env)) {
+    const url = new URL(request.url);
+    if (env.FORMA_DEV_LOCAL_AUTH === "true" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+      return { userId: "dev-local-creative", email: "creative@local.forma", displayName: "Local creative", source: "local-development" };
+    }
+    return null;
+  }
+  return identityFromRequest(request);
+}
+
 const cookieValue=(request:Request,name:string)=>request.headers.get("cookie")?.split(";").map((value)=>value.trim()).find((value)=>value.startsWith(`${name}=`))?.slice(name.length+1)??"";
 const decodedCookieValue=(request:Request,name:string)=>{const value=cookieValue(request,name);try{return decodeURIComponent(value);}catch{return "";}};
+const impersonationCookieValue=(request:Request)=>decodedCookieValue(request,IMPERSONATION_COOKIE_HOST_NAME)||decodedCookieValue(request,"forma_impersonation");
 
 const impersonationMutationExempt=(request:Request)=>{const url=new URL(request.url);if(["GET","HEAD","OPTIONS"].includes(request.method))return true;if(url.pathname.startsWith("/api/impersonation")||url.pathname.startsWith("/api/replay-sessions")||url.pathname.startsWith("/api/admin/")||url.pathname==="/api/session")return true;return /^\/api\/document-jobs\/[^/]+\/(?:run|ack)$/.test(url.pathname);};
 
 async function activeImpersonation(request:Request,env:WorkerEnv,actor:PilotUser):Promise<PilotImpersonation|null>{
-  const id=decodedCookieValue(request,"forma_impersonation");if(!id)return null;const row=await env.DB.prepare(`SELECT impersonation.*,persona.display_name,fictional.email,fictional.role AS fictional_role,fictional.consent_version,fictional.consented_at
+  const id=impersonationCookieValue(request);if(!id)return null;const row=await env.DB.prepare(`SELECT impersonation.*,persona.display_name,fictional.email,fictional.role AS fictional_role,fictional.consent_version,fictional.consented_at
     FROM impersonation_sessions impersonation JOIN replay_personas persona ON persona.persona_id=impersonation.persona_id JOIN users fictional ON fictional.user_id=impersonation.fictional_user_id
     WHERE impersonation.impersonation_id=? AND impersonation.actor_user_id=? AND impersonation.status='active' AND impersonation.expires_at>? AND persona.status='ready'`).bind(id,actor.userId,new Date().toISOString()).first<Record<string,unknown>>();
   if(!row)return null;const fictionalUser:PilotUser={userId:String(row.fictional_user_id),email:String(row.email),displayName:String(row.display_name),role:String(row.fictional_role??"creator") as PilotRole,consentVersion:row.consent_version?String(row.consent_version):null,consentedAt:row.consented_at?String(row.consented_at):null,streamId:`creative:${String(row.fictional_user_id)}`,access:await principalAccessFromRow({updated_at:row.updated_at??""},"creator"),fictional:true,billingUserId:actor.userId};
   return{impersonationId:String(row.impersonation_id),personaId:String(row.persona_id),replaySessionId:String(row.replay_session_id),actor,fictionalUser,startedAt:String(row.started_at),expiresAt:String(row.expires_at)};
 }
 
-type PrincipalRequestIdentity = NonNullable<ReturnType<typeof identityFromRequest>>;
-  type AdmittedPilotParticipant={participant_id:string;user_id:string|null;cohort_id:string;participant_cap_microusd:number};
+type AdmittedPilotParticipant={participant_id:string;user_id:string|null;cohort_id:string;participant_cap_microusd:number};
 export type PrincipalLifecycleRequired = {
   kind: "lifecycle-required";
   reason: "missing-account" | "profile-update" | "participant-link";
@@ -57,7 +80,7 @@ export async function completePrincipalRequest(request: Request, env: WorkerEnv,
     authorizationSnapshot:{updatedAt:String(row?.updated_at??""),rawEpoch:String(row?.permission_epoch??""),grants:String(row?.grants_json??"[]"),organizations:String(row?.organizations_json??"[]"),projects:String(row?.projects_json??"[]"),identityPolicies:String(row?.identity_policies_json??"[]"),canvasRequirements:Number(row?.approved_canvas_requirements??0)} };
   if (roleRank[principal.role] < roleRank[minimum]) return { response: Response.json({ error: "insufficient_role", required: minimum, role: principal.role }, { status: 403 }), user: null, principal, impersonation:null };
   const principalOnly=options.account==="principal";
-  const checkPrincipalImpersonation=principalOnly&&new URL(request.url).pathname!=="/api/impersonation"&&Boolean(decodedCookieValue(request,"forma_impersonation"));
+  const checkPrincipalImpersonation=principalOnly&&new URL(request.url).pathname!=="/api/impersonation"&&Boolean(impersonationCookieValue(request));
   const impersonation=principalOnly&&!checkPrincipalImpersonation?null:await activeImpersonation(request,env,principal);
   if(principalOnly&&impersonation)return{response:Response.json({error:"return_to_principal_before_internal_access"},{status:409}),user:null,principal,impersonation};
   const user=impersonation?.fictionalUser??principal;
@@ -70,7 +93,7 @@ export type ExistingPrincipalRequestResult = PrincipalAuthorizationResult | Prin
 
 /** Existing-account production path. Lifecycle continuations are internal and never authorization success. */
 export async function readExistingPrincipalRequest(request: Request, env: WorkerEnv, minimum: PilotRole = "viewer", options:{account?:"effective"|"principal"}={}): Promise<ExistingPrincipalRequestResult> {
-  const identity = identityFromRequest(request);
+  const identity = await resolveIdentity(request, env);
   if (!identity) return { response: Response.json({ error: "authentication_required" }, { status: 401 }), user: null };
   const restrictedCohort=env.FORMA_PILOT_COHORT_ID?.trim()??"";
   let admittedParticipant:AdmittedPilotParticipant|null=null;
@@ -100,6 +123,9 @@ export async function readExistingPrincipalRequest(request: Request, env: Worker
   }
   const row = await env.DB.prepare(PRINCIPAL_WITH_ACCESS_SQL).bind(identity.userId).first<Record<string, unknown>>();
   if (!row) return { kind: "lifecycle-required", reason: "missing-account", identity, row, admittedParticipant } satisfies PrincipalLifecycleRequired;
+  if (identity.sessionVersion !== undefined && Number(row.session_version ?? 1) !== identity.sessionVersion) {
+    return { response: Response.json({ error: "session_revoked" }, { status: 401 }), user: null };
+  }
   {
     const observed = { email: identity.email, source: identity.source, subject: identity.userId };
     const access = await principalAccessFromRow(row, String(row.role), observed);

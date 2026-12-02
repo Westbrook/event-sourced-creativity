@@ -1,0 +1,79 @@
+{
+  "name": "forma-ordinary-image-queue",
+  "main": "index.ts",
+  "compatibility_date": "2026-05-22",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "limits": { "cpu_ms": 300000 },
+  "services": [{ "binding": "APP", "service": "forma-app" }],
+  "queues": {
+    "producers": [{ "binding": "IMAGE_JOBS", "queue": "forma-ordinary-images" }],
+    "consumers": [
+      {
+        "queue": "forma-ordinary-images",
+        "max_batch_size": 1,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "dead_letter_queue": "forma-ordinary-images-dead"
+      },
+      {
+        "queue": "forma-ordinary-images-dead",
+        "max_batch_size": 10,
+        "max_concurrency": 1,
+        "max_retries": 0
+      }
+    ]
+  },
+  "env": {
+    "staging": {
+      "name": "forma-ordinary-image-queue-staging",
+      "services": [{ "binding": "APP", "service": "forma-app-staging" }],
+      "queues": {
+        "producers": [{ "binding": "IMAGE_JOBS", "queue": "forma-ordinary-images-staging" }],
+        "consumers": [
+          {
+            "queue": "forma-ordinary-images-staging",
+            "max_batch_size": 1,
+            "max_concurrency": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "forma-ordinary-images-dead-staging"
+          },
+          {
+            "queue": "forma-ordinary-images-dead-staging",
+            "max_batch_size": 10,
+            "max_concurrency": 1,
+            "max_retries": 0
+          }
+        ]
+      }
+    },
+    "production": {
+      "name": "forma-ordinary-image-queue",
+      "services": [{ "binding": "APP", "service": "forma-app" }],
+      "queues": {
+        "producers": [{ "binding": "IMAGE_JOBS", "queue": "forma-ordinary-images" }],
+        "consumers": [
+          {
+            "queue": "forma-ordinary-images",
+            "max_batch_size": 1,
+            "max_concurrency": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "forma-ordinary-images-dead"
+          },
+          {
+            "queue": "forma-ordinary-images-dead",
+            "max_batch_size": 10,
+            "max_concurrency": 1,
+            "max_retries": 0
+          }
+        ]
+      }
+    }
+  }
+}

@@ -14,7 +14,7 @@ export function atomicJSON(path, value) {
 export function fingerprint(root, { tests = false, output = false } = {}) {
   const directories = output ? ['dist'] : ['src', 'worker', 'workers', 'db', 'drizzle', 'build', 'public', 'scripts', 'evals', ...(tests ? ['tests'] : [])];
   const files = directories.flatMap(d => walk(root, d));
-  if (!output) files.push(...readdirSync(root).filter(p => /\.(?:json|html|css|ts|mjs|yaml)$/u.test(p) || p.startsWith('.env')), '.openai/hosting.json');
+  if (!output) files.push(...readdirSync(root).filter(p => /\.(?:json|jsonc|html|css|ts|mjs|yaml)$/u.test(p) || p.startsWith('.env')));
   const digest = createHash('sha256');
   for (const file of [...new Set(files)].sort()) if (existsSync(resolve(root, file))) {
     digest.update(file + '\0'); digest.update(readFileSync(resolve(root, file))); digest.update('\0');

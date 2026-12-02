@@ -1,3 +1,5 @@
+import { handleAuthCallback, handleAuthLogin, handleAuthLogout, isStandaloneAuthMode, SESSION_COOKIE_NAME, sweepExpiredOauthStates } from './auth-workos.ts';
+import { resolveIdentity } from './principal-request-core.ts';
 import { handleStillActionOutcomes } from './still-action-outcomes-api.ts';
 import { sweepStillActionOutcomes } from './still-action-outcomes.ts';
 import {runCreationMaintenance} from './creation-index-maintenance.ts';
@@ -139,7 +141,10 @@ async function authorizeApplication(request: Request, env: WorkerEnv, applicatio
 
 async function routeRequest(request: Request, env: WorkerEnv, context: WorkerExecutionContext): Promise<Response> {
     const url=new URL(request.url);
-    if(url.pathname.startsWith("/api/internal/ordinary-images/"))return handleOrdinaryImageQueue(request,env);
+    if(url.pathname.startsWith("/api/internal/ordinary-images/")){
+      if(isStandaloneAuthMode(env)&&url.hostname!=="forma.internal")return new Response(null,{status:404,headers:{"cache-control":"private, no-store"}});
+      return handleOrdinaryImageQueue(request,env);
+    }
     if(url.pathname===SOURCE_ELIGIBILITY_PATH)return handleSourceEligibilityRead(request,env);
     if(url.pathname===SOURCE_ADVISORY_PATH)return handleSourceAdvisoryRead(request,env);
     if(url.pathname===CURRENT_SOURCE_PATH)return handleCurrentSourceRead(request,env);
@@ -148,8 +153,17 @@ async function routeRequest(request: Request, env: WorkerEnv, context: WorkerExe
     if(url.pathname===OUTPUT_SCHEMA_PREFLIGHT_PATH)return handleOutputSchemaPreflight(request,env);
     if(url.pathname.startsWith("/api/")&&!['GET','HEAD','OPTIONS'].includes(request.method)){
       const origin=request.headers.get("origin");
+      const fetchSite=request.headers.get("sec-fetch-site")?.trim().toLowerCase()??"";
+      if(fetchSite==="cross-site")return Response.json({error:"same_origin_required"},{status:403,headers:{"cache-control":"private, no-store"}});
       if(origin&&origin!==url.origin)return Response.json({error:"same_origin_required"},{status:403,headers:{"cache-control":"private, no-store"}});
+      const hasSessionCookie=(request.headers.get("cookie")??"").includes(`${SESSION_COOKIE_NAME}=`)||(request.headers.get("cookie")??"").includes("forma-session=");
+      if((hasSessionCookie||isStandaloneAuthMode(env))&&!origin&&fetchSite!=="same-origin"){
+        return Response.json({error:"same_origin_required"},{status:403,headers:{"cache-control":"private, no-store"}});
+      }
     }
+    if(url.pathname==="/api/auth/login")return handleAuthLogin(request,env);
+    if(url.pathname==="/api/auth/callback")return handleAuthCallback(request,env);
+    if(url.pathname==="/api/auth/logout")return handleAuthLogout(request,env);
     if(isSelectedOutputShareApiPath(url.pathname))return handleSelectedOutputShareApi(request,env);
     if(url.pathname===SPONSOR_IMAGE_ENTRY_MODE_PATH){
       const mode=await createSponsorImageEntryModeRoute(env.FORMA_SPONSOR_IMAGE_ENTRY)(request,env);
@@ -327,18 +341,26 @@ async function routeRequest(request: Request, env: WorkerEnv, context: WorkerExe
     if(request.method==="GET"||request.method==="HEAD"){
       const route=resolveServerRoute(url.pathname);
       if(route){
-        const denied=await authorizeApplication(request,env,route.application,url.pathname);
-        if(denied)return denied;
+        const isPublicShare=url.pathname==="/share"||url.pathname.startsWith("/share/");
+        const denied=isPublicShare?null:await authorizeApplication(request,env,route.application,url.pathname);
+        if(denied){
+          if(denied.status===401&&isStandaloneAuthMode(env)&&request.method==="GET"&&(request.headers.get("accept")??"").includes("text/html")){
+            const loginUrl=new URL("/api/auth/login",url.origin);
+            loginUrl.searchParams.set("returnTo",`${url.pathname}${url.search}`);
+            return new Response(null,{status:302,headers:{location:loginUrl.toString(),"cache-control":"private, no-store"}});
+          }
+          return denied;
+        }
         const entryUrl=new URL(route.entryPath,url);
-        const trustedIdentity=Boolean(request.headers.get("oai-authenticated-user-id")&&request.headers.get("oai-authenticated-user-email")||url.hostname==="localhost"||url.hostname==="127.0.0.1");
-        const personalize=request.method==="GET"&&!url.pathname.startsWith("/share")&&trustedIdentity;
+        const trustedIdentity=!isPublicShare&&Boolean(await resolveIdentity(request,env));
+        const personalize=request.method==="GET"&&!isPublicShare&&trustedIdentity;
         const authenticatedStarted=performance.now();
         const authenticated=personalize?handleSession(request,env,context).catch(()=>null):null;
         const asset=await env.ASSETS.fetch(personalize?new Request(entryUrl,{headers:{"accept-encoding":"identity"}}):new Request(entryUrl,request));
         const encoding=(asset.headers.get("content-encoding")??"identity").trim().toLowerCase();
         const response=personalize&&asset.ok&&asset.body&&/text\/html/i.test(asset.headers.get("content-type")??"")&&encoding==="identity"?streamNavigationSession(asset,authenticated!,authenticatedStarted):asset;
         const headers=new Headers(response.headers);
-        if(applicationDefinition(route.application).sensitivity!=="personal"||url.pathname.startsWith("/share")||url.pathname.startsWith("/settings/workspaces")){headers.set("cache-control","private, no-store");headers.append("vary","Cookie, oai-authenticated-user-id, oai-authenticated-user-email, cf-access-authenticated-user-email");}
+        if(applicationDefinition(route.application).sensitivity!=="personal"||isPublicShare||url.pathname.startsWith("/settings/workspaces")){headers.set("cache-control","private, no-store");headers.append("vary","Cookie, oai-authenticated-user-id, oai-authenticated-user-email, cf-access-authenticated-user-email");}
         headers.set("x-forma-route-family",route.canonicalFamily);
         headers.set("x-forma-application",route.application);
         return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
@@ -409,7 +431,7 @@ export default {
     const retainedStoryRead=pathname==="/api/retained-story"||pathname.startsWith("/api/retained-story/")
       ||pathname==="/api/retained-output"||pathname.startsWith("/api/retained-output/");
     const memoryBenchmarkRequest=pathname==="/api/internal/memory-benchmark"||pathname==="/api/internal/memory-benchmark/approval"||pathname==="/api/internal/memory-benchmark/reconcile"||pathname==="/api/internal/memory-benchmark/release-undispatched";
-    if(pathname.startsWith("/api/")&&pathname!==SOURCE_ADVISORY_PATH&&pathname!==SOURCE_ELIGIBILITY_PATH&&pathname!==GENERATION_EVIDENCE_PATH&&pathname!==CURRENT_SOURCE_PATH&&!memoryBenchmarkRequest&&pathname!==OUTPUT_SCHEMA_PREFLIGHT_PATH&&pathname!==MEMORY_SCHEMA_REPAIR_PATH&&pathname!==EVENT_SAVE_REPAIR_PATH&&pathname!=="/api/admin/budget-hold-dispositions"&&pathname!=="/api/admin/generation-accounting"&&pathname!=="/api/admin/managed-video-reconciliation"&&!retainedStoryRead&&!isSelectedOutputShareApiPath(pathname)&&!pathname.startsWith("/api/still/panel")&&!sponsoredImageResponses.has(response))schedulePrivateContentRetention(env,context);
+    if(pathname.startsWith("/api/")&&!pathname.startsWith("/api/auth/")&&pathname!==SOURCE_ADVISORY_PATH&&pathname!==SOURCE_ELIGIBILITY_PATH&&pathname!==GENERATION_EVIDENCE_PATH&&pathname!==CURRENT_SOURCE_PATH&&!memoryBenchmarkRequest&&pathname!==OUTPUT_SCHEMA_PREFLIGHT_PATH&&pathname!==MEMORY_SCHEMA_REPAIR_PATH&&pathname!==EVENT_SAVE_REPAIR_PATH&&pathname!=="/api/admin/budget-hold-dispositions"&&pathname!=="/api/admin/generation-accounting"&&pathname!=="/api/admin/managed-video-reconciliation"&&!retainedStoryRead&&!isSelectedOutputShareApiPath(pathname)&&!pathname.startsWith("/api/still/panel")&&!sponsoredImageResponses.has(response))schedulePrivateContentRetention(env,context);
     const headers=new Headers(response.headers);
     headers.append("server-timing",`app;dur=${Math.max(0,performance.now()-started).toFixed(1)}`);
     if(new URL(request.url).pathname.startsWith("/api/")&&!headers.has("cache-control"))headers.set("cache-control","private, no-store");
@@ -420,46 +442,69 @@ export default {
     if(new URL(request.url).protocol==="https:")headers.set("strict-transport-security","max-age=31536000; includeSubDomains");
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   },
-  async scheduled(_controller: unknown, env: WorkerEnv): Promise<void> {
+  async scheduled(controller: { cron?: string } | unknown, env: WorkerEnv): Promise<void> {
+    const cron = typeof controller === "object" && controller !== null && "cron" in controller && typeof (controller as { cron?: unknown }).cron === "string"
+      ? (controller as { cron: string }).cron
+      : "default";
+    const runStep = async (name: string, fn: () => Promise<unknown>) => {
+      const started = Date.now();
+      try {
+        await fn();
+        const durationMs = Date.now() - started;
+        console.info(JSON.stringify({ event: "cron.step", cron, step: name, ok: true, durationMs }));
+        await env.DB.prepare(`INSERT INTO cron_run_receipts(run_id,cron,step,ok,duration_ms,error_code,recorded_at) VALUES(?,?,?,1,?,NULL,?)`)
+          .bind(crypto.randomUUID(), cron, name, durationMs, new Date().toISOString()).run().catch(() => undefined);
+      } catch (error) {
+        const durationMs = Date.now() - started;
+        const errorMessage = error instanceof Error ? error.message.slice(0, 120) : "unknown";
+        console.error(JSON.stringify({ event: "cron.step", cron, step: name, ok: false, durationMs, error: errorMessage }));
+        await env.DB.prepare(`INSERT INTO cron_run_receipts(run_id,cron,step,ok,duration_ms,error_code,recorded_at) VALUES(?,?,?,0,?,?,?)`)
+          .bind(crypto.randomUUID(), cron, name, durationMs, errorMessage, new Date().toISOString()).run().catch(() => undefined);
+        throw error;
+      }
+    };
     try {
       // Run each independent maintenance step even if an earlier one fails.
       // Creation has its own explicit inference enrollment; required cleanup always runs.
       let cleanupFailed = false, cleanupError: unknown;
-      const cleanupSteps = [
-        () => runCreationMaintenance(env),
-        () => sweepStillPanels(env),
-        () => sweepResourceMemory(env),
-        () => sweepScopeProfiles(env),
-        () => reconcileResourceAssistantUsage(env),
-        () => reconcileMemoryImageUsage(env),
-        () => reconcileMemoryAuthoredImages(env),
-        () => observeScheduledRetention(env,1_000),
-        () => sweepStillActionOutcomes(env),
-        () => sweepExpiredMemoryCheckpoints(env,128),
-        () => sweepExpiredDocumentProfileSuppressions(env,128),
-        () => sweepExpiredDerivationGrants(env,128),
-        () => sweepNativeDerivationJobs(env),
-        () => sweepNativeDerivationResults(env),
-        () => sweepAssistantMemoryContexts(env),
-        () => sweepSemanticAssistantMemory(env),
-        () => sweepNativeDerivationUserControls(env),
-        async () => {
+      const cleanupSteps: Array<[string, () => Promise<unknown>]> = [
+        ["sweepExpiredOauthStates", () => sweepExpiredOauthStates(env)],
+        ["runCreationMaintenance", () => runCreationMaintenance(env)],
+        ["sweepStillPanels", () => sweepStillPanels(env)],
+        ["sweepResourceMemory", () => sweepResourceMemory(env)],
+        ["sweepScopeProfiles", () => sweepScopeProfiles(env)],
+        ["reconcileResourceAssistantUsage", () => reconcileResourceAssistantUsage(env)],
+        ["reconcileMemoryImageUsage", () => reconcileMemoryImageUsage(env)],
+        ["reconcileMemoryAuthoredImages", () => reconcileMemoryAuthoredImages(env)],
+        ["observeScheduledRetention", () => observeScheduledRetention(env,1_000)],
+        ["sweepStillActionOutcomes", () => sweepStillActionOutcomes(env)],
+        ["sweepExpiredMemoryCheckpoints", () => sweepExpiredMemoryCheckpoints(env,128)],
+        ["sweepExpiredDocumentProfileSuppressions", () => sweepExpiredDocumentProfileSuppressions(env,128)],
+        ["sweepExpiredDerivationGrants", () => sweepExpiredDerivationGrants(env,128)],
+        ["sweepNativeDerivationJobs", () => sweepNativeDerivationJobs(env)],
+        ["sweepNativeDerivationResults", () => sweepNativeDerivationResults(env)],
+        ["sweepAssistantMemoryContexts", () => sweepAssistantMemoryContexts(env)],
+        ["sweepSemanticAssistantMemory", () => sweepSemanticAssistantMemory(env)],
+        ["sweepNativeDerivationUserControls", () => sweepNativeDerivationUserControls(env)],
+        ["maintainNativeDerivationRecovery", async () => {
           const recovery=await maintainNativeDerivationRecovery(env);
           if(recovery.failed)throw Error("memory-derivation-recovery-partial");
-        },
+        }],
       ];
-      for (const step of cleanupSteps) {
-        try { await step(); } catch (error) { if (!cleanupFailed) cleanupError = error; cleanupFailed = true; }
+      for (const [name, step] of cleanupSteps) {
+        try { await runStep(name, step); } catch (error) { if (!cleanupFailed) cleanupError = error; cleanupFailed = true; }
       }
       // Do not hide a failed privacy/accounting pass or start learning after it.
       if(cleanupFailed)throw cleanupError;
+      // Fast 5-minute maintenance ticks skip slower AI/Memory derivation passes.
+      if (cron === "*/5 * * * *") return;
       // Native worker event only: the runner separately requires literal scheduling
       // admission, actor rollout and each existing background-purpose enrollment.
-      if(env.STILL_CREATION_INDEX_ENABLED!=='true')await maintainCreationSearchJobs(env);
-      await runLiveMemoryScheduled(env);
-      await runNativeDerivationScheduled(env);
-      await runScopeProfileScheduled(env);
-      await runResourceMemoryScheduled(env);
+      if(env.STILL_CREATION_INDEX_ENABLED!=='true')await runStep("maintainCreationSearchJobs", () => maintainCreationSearchJobs(env));
+      await runStep("runLiveMemoryScheduled", () => runLiveMemoryScheduled(env));
+      await runStep("runNativeDerivationScheduled", () => runNativeDerivationScheduled(env));
+      await runStep("runScopeProfileScheduled", () => runScopeProfileScheduled(env));
+      await runStep("runResourceMemoryScheduled", () => runResourceMemoryScheduled(env));
     } finally {
       try {
         // Synthetic payload expiry is independent of spending/enrollment flags.

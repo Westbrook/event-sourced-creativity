@@ -17,7 +17,7 @@ import type { FormaCapability } from "../src/platform/capabilities.ts";
 import { APPLICATIONS, applicationDefinition, applicationIdFromRoute, authorizedApplicationHome, routeRequiredCapabilities, type ApplicationId } from "../src/platform/applications.ts";
 import { ASSISTANT_MODELS, assistantModelCostMicrousd, type AssistantModel } from "../src/model/assistant-model-policy.ts";
 import { readProjectRequestContext } from "./project-access.ts";
-import { readExistingPrincipalRequest, completePrincipalRequest, identityFromRequest, decodedCookieValue, roleRank,
+import { readExistingPrincipalRequest, completePrincipalRequest, resolveIdentity, decodedCookieValue, roleRank,
   hasCapability, requireConsent } from "./principal-request-core.ts";
 export { hasCapability, requireConsent };
 import { configuredPilotAdmissionGuard } from "./intake-authority.ts";
@@ -102,10 +102,11 @@ export async function requireUser(request: Request, env: WorkerEnv, minimum: Pil
 /** Existing-account administrative reads must not bootstrap schema, identity, or counters. */
 export async function requireExistingHoldAdministrator(request: Request, env: WorkerEnv) {
   const deny = (error: string, status = 403) => ({user: null, response: Response.json({error}, {status, headers:{"cache-control":"private, no-store"}})});
-  if (/(?:^|;\s*)(?:forma_impersonation|forma_project_context)=/.test(request.headers.get("cookie") ?? "")) return deny("return_to_principal_before_internal_access",409);
-  const identity = identityFromRequest(request); if (!identity) return deny("authentication_required",401);
+  if (/(?:^|;\s*)(?:__Host-)?(?:forma[-_]impersonation|forma[-_]project[-_]context)=/.test(request.headers.get("cookie") ?? "")) return deny("return_to_principal_before_internal_access",409);
+  const identity = await resolveIdentity(request, env); if (!identity) return deny("authentication_required",401);
   const row = await env.DB.prepare(PRINCIPAL_WITH_ACCESS_SQL).bind(identity.userId).first<Record<string,unknown>>();
   if (!row || row.email !== identity.email || row.role !== "admin" || row.consent_version !== POLICY_VERSION) return deny("hold_principal_administrator_required");
+  if (identity.sessionVersion !== undefined && Number(row.session_version ?? 1) !== identity.sessionVersion) return deny("session_revoked", 401);
   const admission = configuredPilotAdmissionGuard(env, {userId:identity.userId,email:identity.email});
   if (!await env.DB.prepare("SELECT 1 AS allowed WHERE " + admission.sql).bind(...admission.bindings).first()) return deny("pilot_participant_required");
   const access = await principalAccessFromRow(row,"admin",{email:identity.email,source:identity.source,subject:identity.userId});
@@ -158,9 +159,9 @@ export async function requirePlatformAssistantPrincipal(request: Request, env: W
   response: Response | null;
 }> {
   await ensureSchema(env);
-  const identity = identityFromRequest(request);
+  const identity = await resolveIdentity(request, env);
   if (!identity) return { principal: null, response: Response.json({ error: "authentication_required" }, { status: 401 }) };
-  if (decodedCookieValue(request, "forma_impersonation")) {
+  if (decodedCookieValue(request, "__Host-forma-impersonation") || decodedCookieValue(request, "forma_impersonation")) {
     return { principal: null, response: Response.json({ error: "return_to_principal_before_internal_access" }, { status: 409 }) };
   }
   const restrictedCohort = env.FORMA_PILOT_COHORT_ID?.trim() ?? "";
