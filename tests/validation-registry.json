@@ -1552,7 +1552,7 @@
       "reason": "Replaces the imported fixture dist worker reference with worker/index.ts before executing it."
     }
   },
-  "classificationInput": "c01e23fb1554fb57d1f52f8b9c26e8b4e197567461d36247c2a50367907b0f35",
+  "classificationInput": "b15f29bd05576270051936d6997e54ba78b03190a83466a423f177583bbd0852",
   "browserConfigs": [
     "playwright.a11y.config.mjs",
     "playwright.activity-accounting-lifetime.config.mjs",

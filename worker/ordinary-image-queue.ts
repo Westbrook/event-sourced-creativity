@@ -1,6 +1,7 @@
 import type { WorkerEnv } from './runtime.ts';
 import type { DocumentJobRow } from './document-jobs-api.ts';
 import { ORDINARY_IMAGE_QUEUE_PATH, verifyImageQueueRequest } from './ordinary-image-queue-protocol.ts';
+import { envAllowlistMatches } from './cohort-entitlements.ts';
 const claims=new WeakMap<object,{env:WorkerEnv;jobId:string}>();
 export type OrdinaryImageClaim=object;
 export function ordinaryImageClaimValid(claim:OrdinaryImageClaim|undefined,env:WorkerEnv,jobId:string){const value=claim&&claims.get(claim);return Boolean(value&&value.env===env&&value.jobId===jobId);}
@@ -8,7 +9,7 @@ export function ordinaryImageQueueOwned(row:Pick<DocumentJobRow,'request_json'>)
   try{return Object.hasOwn(JSON.parse(row.request_json),'ordinaryImageExecution');}catch{return false;}
 }
 export function ordinaryImageQueueConfigured(env:WorkerEnv){return env.FORMA_ORDINARY_IMAGE_QUEUE_QUALIFIED==='v1'&&Boolean(env.FORMA_ORDINARY_IMAGE_QUEUE_SECRET&&env.FORMA_ORDINARY_IMAGE_QUEUE_SECRET.length>=32);}
-export function ordinaryImageQueueEnrolls(env:WorkerEnv,actorId:string){return ordinaryImageQueueConfigured(env)&&(env.FORMA_ORDINARY_IMAGE_QUEUE_USERS??'').split(',').map(id=>id.trim()).includes(actorId);}
+export function ordinaryImageQueueEnrolls(env:WorkerEnv,actorId:string){return ordinaryImageQueueConfigured(env)&&envAllowlistMatches(env.FORMA_ORDINARY_IMAGE_QUEUE_USERS,actorId,env);}
 export function ordinaryImageOutboxInsert(env:WorkerEnv,jobId:string){
   return env.DB.prepare(`INSERT INTO ordinary_image_outbox(job_id,owner_id,stream_id,correlation_id,created_at,next_check_at)
     SELECT job_id,owner_id,stream_id,job_id||':attempt:1',requested_at,requested_at FROM document_jobs

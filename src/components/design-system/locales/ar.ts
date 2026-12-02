@@ -1562,6 +1562,7 @@ const messages: Record<string, string> = {
   "account.signedInAs": "سجلت الدخول بصفتك {name}",
   "account.isolation": "يتطلب كل تغيير تأكيدًا ويظل معزولًا داخل هذا الحساب التجريبي.",
   "account.return": "العودة إلى حسابي",
+  "account.signOut": "تسجيل الخروج",
   "account.signedIn": "مستخدم سجل الدخول",
   "account.identityLoading": "جارٍ تحميل بيانات الهوية",
   "account.tools": "أدوات المنصة",

@@ -8,6 +8,7 @@ import { captureNativeDerivationSources,nativeDerivationSourceInputs } from './m
 import { executeNativeDerivationProvider } from './memory-derivation-provider.ts';
 import { publishNativeDerivationResult,readNativeDerivationResult } from './memory-derivation-results.ts';
 import { nativeDerivationHasEligibleInput,completeEmptyNativeDerivation,completeRetainedNativeDerivation } from './memory-derivation-completion.ts';
+import { resolveCohortUserIds } from './cohort-entitlements.ts';
 
 const admitted=(env:WorkerEnv)=>env.FORMA_MEMORY_SCHEDULING_ENABLED==='true'&&env.FORMA_MEMORY_DERIVATION_PROCESSING_ENABLED==='true';
 export type NativeDerivationWorkStatus='disabled'|'idle'|'split'|'stored'|'no-eligible-originals'|'capacity'|'unavailable'|'uncertain'|'charged-invalid';
@@ -17,7 +18,7 @@ export type NativeDerivationWorkStatus='disabled'|'idle'|'split'|'stored'|'no-el
 export async function runNativeDerivationScheduled(env:WorkerEnv):Promise<{status:NativeDerivationWorkStatus;processed:number}>{
   if(!admitted(env))return {status:'disabled',processed:0};
   const db=env.DB,schema=await memoryDerivationSchema(env);if(!schema.completionPresent)return {status:'unavailable',processed:0};
-  const actors=[...new Set((env.FORMA_MEMORY_DERIVATION_USER_IDS??'').split(',').map(value=>value.trim()).filter(actor=>memoryDerivationEnabled(env,actor)))];
+  const actors=(await resolveCohortUserIds(env,env.FORMA_MEMORY_DERIVATION_USER_IDS)).filter(actor=>memoryDerivationEnabled(env,actor));
   if(!actors.length)return {status:'disabled',processed:0};
   // First recover a committed old result whose completion ACK was lost. This
   // does not hold up a fresh job when the retained source is now inaccessible.

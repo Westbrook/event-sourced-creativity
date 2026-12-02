@@ -1535,6 +1535,7 @@ const messages: Record<string, string> = {
   "account.signedInAs": "Connecté en tant que {name}",
   "account.isolation": "Chaque modification nécessite une confirmation et reste isolée dans ce compte fictif.",
   "account.return": "Revenir à mon compte",
+  "account.signOut": "Se déconnecter",
   "account.signedIn": "Personne connectée",
   "account.identityLoading": "Chargement de l’identité",
   "account.tools": "Outils de la plateforme",

@@ -215,6 +215,7 @@ export class FormaPlatformShell extends FormaPresentationalElement {
         <forma-ui-workspace-switcher .label=${this.i18n.t("navigation.availableWorkspaces", "Available workspaces")} .value=${applicationId} .destinations=${workspaces} @forma-navigate=${(event: CustomEvent<{ value: string; href: string }>) => this.#navigate(event, event.detail.href)}></forma-ui-workspace-switcher>
         <forma-ui-language-picker .label=${this.i18n.t("language.label")} .value=${formaLocaleFamily(this.i18n.locale)} @forma-change=${async (event: CustomEvent<{ value: string }>) => { await setFormaLocale(event.detail.value); this.#updateTitle(); this.#announcement=document.title.replace(/\s— Forma$/,""); this.requestUpdate(); }}></forma-ui-language-picker>
         <a class="button secondary compact" href="/settings" @click=${(event: MouseEvent) => this.#navigate(event, "/settings")}>${this.i18n.t("shell.navigation.settings", "Settings")}</a>
+        <button type="button" class="button ghost compact" data-action="sign-out" @click=${() => void platformSession.signOut()}>${this.i18n.t("account.signOut", "Sign out")}</button>
       </header>
       <forma-ui-audience-navigation class="platform-navigation" .label=${currentLabel} .value=${activeTask} .destinations=${destinations} @forma-navigate=${(event: CustomEvent<{ value: string; href: string }>) => this.#navigate(event, event.detail.href)}></forma-ui-audience-navigation>
       ${departureReason ? html`<p class="platform-departure-notice page-pad" role="status" aria-live="polite">${departureReason}</p>` : nothing}

@@ -1310,6 +1310,7 @@ export const FORMA_DEFAULT_MESSAGES: FormaMessageCatalog = {
   "account.resume": "Resume on this device",
   "account.retention": "Content retention",
   "account.return": "Return to my account",
+  "account.signOut": "Sign out",
   "account.role.admin": "Administrator",
   "account.role.agent": "Agent",
   "account.role.authenticated": "authenticated",

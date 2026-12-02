@@ -343,3 +343,28 @@ stable focus and hover geometry, reduced-motion/transparency accommodations,
 and balanced borders. Route-level applications own their specialized CSS; future
 work should continue moving the remaining global component rules into isolated
 tokens, primitives, patterns, and application-local style modules.
+
+## Standalone Cloudflare deployment and authentication
+
+Standalone Cloudflare Workers Paid deployments run three Workers configured via
+`wrangler.jsonc` (`forma-app`), `workers/ordinary-image-queue/wrangler.jsonc`
+(`forma-ordinary-image-queue`), and `workers/creation-provider/wrangler.jsonc`
+(`still-creation-provider`), deployed through
+`.github/workflows/deploy-cloudflare.yml`. Companion Workers expose no public
+routes (`workers_dev: false`, `routes: []`) and communicate with `forma-app`
+exclusively over Cloudflare Service Bindings and signed internal protocols with
+dual-secret rotation.
+
+When `FORMA_AUTH_MODE="standalone"` is active, `worker/principal-request-core.ts`
+resolves browser sessions exclusively through WorkOS AuthKit hosted OIDC
+(`worker/auth-workos.ts`, `__Host-forma-session` HMAC-SHA256 cookie with
+`users.session_version` server-side revocation) or Cloudflare Access, ignoring
+inbound `oai-authenticated-user-*` headers and gating local development bypass
+behind `FORMA_DEV_LOCAL_AUTH="true"`. Mutating `/api/*` endpoints enforce
+fail-closed `Origin`/`Sec-Fetch-Site` CSRF checks, while public exact-token
+share routes (`/share/*`, `/api/shared/*`, `/selected-output-shared/*`) remain
+completely isolated from session cookies and login redirects. Invite-only cohort
+admission and Ring 3 background pipelines resolve active `pilot_participants`
+from D1 (`worker/cohort-entitlements.ts`) without requiring Worker redeploys.
+See [standalone Cloudflare deployment and auth cutover](docs/designs/standalone-cloudflare-deployment-and-auth-cutover.md).
+

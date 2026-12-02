@@ -6,6 +6,7 @@ import { nativeMemoryDescriptor as descriptor, nativeMemoryTimestamp as timestam
 import type { LiveMemoryEnrollment } from "./memory-live-authority.ts";
 import type { WorkerEnv } from "./runtime.ts";
 import { observeNativeMemoryDocumentScope } from "./memory-native-scope.ts";
+import { envAllowlistMatches } from "./cohort-entitlements.ts";
 
 /** Separately consented, on-demand inspection. This recipe never learns from
  * output properties, natural language, default block intent, or chat history.
@@ -28,9 +29,9 @@ const integer = (value: unknown, minimum = 1): value is number => Number.isSafeI
 const object = (value: unknown): value is Row => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
 const enabled = (env: ProfileEnv, actor: string) => env.FORMA_MEMORY_PROFILE_ENABLED === "true"
-  && (env.FORMA_MEMORY_PROFILE_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean).includes(actor)
+  && envAllowlistMatches(env.FORMA_MEMORY_PROFILE_USER_IDS, actor, env)
   && env.FORMA_MEMORY_ENABLED === "true"
-  && (env.FORMA_MEMORY_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean).includes(actor);
+  && envAllowlistMatches(env.FORMA_MEMORY_USER_IDS, actor, env);
 const grantColumns = ["grant_id", "actor_user_id", "owner_user_id", "organization_id", "project_access_id", "project_id", "document_id",
   "permission_epoch", "policy_version", "recipe_version", "revision", "enrollment_id", "enrollment_revision", "infer_enabled",
   "inspect_enabled", "background_enabled", "source_after_sequence", "consented_at", "expires_at", "retention_days", "revoked_at"] as const;

@@ -1,4 +1,5 @@
 import { memoryDerivationProfileContextSchemaProfile } from './memory-derivation-profile-context-schema.ts';
+import { envAllowlistMatches } from './cohort-entitlements.ts';
 import { organizationProjectNestingSchemaProfile } from './organization-project-nesting-schema.ts';
 import { memoryRecallOrganizationSchemaProfile } from './memory-recall-organization-schema.ts';
 import { memoryDerivationAssetSchemaProfile } from './memory-derivation-asset-schema.ts';
@@ -124,9 +125,9 @@ export function memoryDerivationBinding(env: WorkerEnv) {
     && new URL(origin).origin === origin && derivationId(deploymentId) ? { sourceSha256, origin, deploymentId } : null; } catch { return null; }
 }
 export function memoryDerivationEnabled(env: WorkerEnv, actorId: string): boolean {
-  return env.FORMA_MEMORY_ENABLED === "true" && (env.FORMA_MEMORY_USER_IDS ?? "").split(",").map(value => value.trim()).includes(actorId)
+  return env.FORMA_MEMORY_ENABLED === "true" && envAllowlistMatches(env.FORMA_MEMORY_USER_IDS, actorId, env)
     && env.FORMA_MEMORY_DERIVATION_ENABLED === "true"
-    && (env.FORMA_MEMORY_DERIVATION_USER_IDS ?? "").split(",").map(value => value.trim()).includes(actorId)
+    && envAllowlistMatches(env.FORMA_MEMORY_DERIVATION_USER_IDS, actorId, env)
     && memoryDerivationBinding(env) !== null;
 }
 export function memoryDerivationGrantShape(row: unknown): row is MemoryDerivationGrant {

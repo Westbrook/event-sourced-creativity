@@ -77,7 +77,7 @@ function captureIdentity(value: NativeRetainedIdentity): NativeRetainedIdentity 
   if (typeof captured.userId !== "string" || !captured.userId || bytes(captured.userId) > 240
     || typeof captured.email !== "string" || !captured.email || bytes(captured.email) > 320
     || captured.email !== captured.email.toLowerCase() || /[\0-\u0020\u007f]/u.test(captured.userId + captured.email)
-    || captured.source !== "openai-workspace") throw unavailable();
+    || (captured.source !== "openai-workspace" && captured.source !== "forma-session")) throw unavailable();
   return Object.freeze(captured) as NativeRetainedIdentity;
 }
 function state(proof: NativeRetainedMediaCustody, env: WorkerEnv): State {

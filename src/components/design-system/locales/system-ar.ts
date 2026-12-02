@@ -2298,6 +2298,7 @@ const messages: Record<string, string> = {
   "system.auto.17vprc3.11": "فتح المحادثة",
   "system.auto.18tv5hh.13": "OpenAI قابل للاستخدام",
   "system.auto.1zk6n0.25": "هوية مساحة عمل OpenAI",
+  "system.auto.1up9vpe.30": "جلسة Forma (WorkOS AuthKit)",
   "system.auto.utz2zt.17": "مفتوح للمراجعة",
   "system.auto.18l0n5h.51": "فُتح أو قورن من دون اتخاذ إجراء احتفاظ لاحق",
   "system.auto.jip5v9.23": "جارٍ فتح المدخل القابل للتعديل…",

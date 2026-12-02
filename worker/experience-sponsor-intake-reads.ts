@@ -1162,7 +1162,7 @@ class EntryModeScope {
   private capturedFacade?: WorkerEnv["DB"];
   private identityHeaders() {
     return JSON.stringify(["oai-authenticated-user-id", "oai-authenticated-user-email", "oai-authenticated-user-full-name",
-      "oai-authenticated-user-full-name-encoding", "cookie"].map(name => this.request.headers.get(name)));
+      "oai-authenticated-user-full-name-encoding", "cf-access-authenticated-user-email", "cookie"].map(name => this.request.headers.get(name)));
   }
   async wait<T>(work: () => Promise<T>, count = 0): Promise<T> {
     this.check(); if ((this.queries += count) > 12) return fail("sponsor_intake_read_query_limit");

@@ -7,6 +7,7 @@ import { liveMemoryPrincipal,liveMemoryAuthorityFromPrincipal,liveMemoryEnrollme
 import { DERIVATION_PARENT_COLUMNS } from './memory-derivation-admission.ts';
 import { prepareNativeScopeProfile,nativeScopeProfileInputs,nativeScopeProfileStatements,nativeScopeProfilePublication,type NativeScopeProfile } from './memory-scope-profile.ts';
 import type { WorkerEnv } from './runtime.ts';
+import { resolveCohortUserIds } from './cohort-entitlements.ts';
 
 const family="name LIKE 'memory_scope_profile_%' OR name LIKE 'idx_memory_scope_profile_%' OR tbl_name IN('memory_scope_profile_snapshots','memory_scope_profile_checkpoints') OR instr(lower(COALESCE(sql,'')),'memory_scope_profile_snapshots')>0 OR instr(lower(COALESCE(sql,'')),'memory_scope_profile_checkpoints')>0";
 const schemaSql=`SELECT name,sql,tbl_name AS 'table',type FROM sqlite_schema WHERE ${family} ORDER BY name,type`;
@@ -52,7 +53,7 @@ const enabled=(env:WorkerEnv)=>env.FORMA_MEMORY_SCHEDULING_ENABLED==='true'&&env
 export async function runScopeProfileScheduled(env:WorkerEnv){
  if(!enabled(env))return {status:'disabled',processed:0};const db=env.DB,schema=await memoryScopeProfileSchema(env);if(!schema)return {status:'unavailable',processed:0};
  const derived=await memoryDerivationSchema(env);if(!derived.completionPresent||!derived.resultsPresent)return {status:'unavailable',processed:0};
- const actors=[...new Set((env.FORMA_MEMORY_DERIVATION_USER_IDS??'').split(',').map(v=>v.trim()).filter(v=>memoryDerivationEnabled(env,v)))];if(!actors.length)return {status:'disabled',processed:0};
+ const actors=(await resolveCohortUserIds(env,env.FORMA_MEMORY_DERIVATION_USER_IDS)).filter(v=>memoryDerivationEnabled(env,v));if(!actors.length)return {status:'disabled',processed:0};
  const selected=await db.batch([derivationAssertion(env,schema),derivationAssertion(env,derived.guard),db.prepare(`SELECT e.* FROM memory_live_enrollments e LEFT JOIN memory_scope_profile_checkpoints c ON c.target_enrollment_id=e.enrollment_id AND c.actor_user_id=e.actor_user_id
   WHERE e.actor_user_id IN(SELECT value FROM json_each(?)) AND e.learn_enabled=1 AND e.recall_enabled=1 AND e.background_enabled=1 AND e.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
    AND EXISTS(SELECT 1 FROM memory_derivation_grants g JOIN memory_derivation_jobs j ON j.consent_id=g.consent_id JOIN memory_derivation_completions done ON done.job_id=j.job_id AND done.outcome='stored'

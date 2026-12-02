@@ -181,15 +181,20 @@ command line with:
 pnpm replay --file ./creative-loop-50000.json --as-of 32000 --projection context-document
 ```
 
-The Sites runtime reads logical D1 and R2 bindings from
-`.openai/hosting.json`. Database migrations live in `drizzle/`.
+Standalone Cloudflare Workers deployments read D1, R2, Service Binding, and
+Cron configuration from `wrangler.jsonc` (with companion Workers in
+`workers/ordinary-image-queue/wrangler.jsonc` and
+`workers/creation-provider/wrangler.jsonc`), authenticate browser sessions via
+WorkOS AuthKit OIDC (`worker/auth-workos.ts`), and deploy through
+`.github/workflows/deploy-cloudflare.yml`. Database migrations live in
+`drizzle/`.
 
 For repeatable local SQLite migrations, preview with
 `pnpm db:migrate:local --database ./local.sqlite`, then add `--apply` to persist
 the changes. The runner verifies existing schema before skipping declarations
 or column additions, and rolls back the entire run on failure. See
-[local migration execution](docs/local-migrations.md) for supported operations,
-history handling, and the separate Sites deployment boundary.
+[local migration execution](docs/local-migrations.md) and the
+[standalone Cloudflare deployment and auth cutover design](docs/designs/standalone-cloudflare-deployment-and-auth-cutover.md).
 
 Provider credentials remain server-only. Never commit an API key, run a paid
 actual-data fixture or provider evaluation without explicit human authorization,

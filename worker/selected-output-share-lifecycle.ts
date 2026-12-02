@@ -15,6 +15,7 @@ import { selectedSharePredicateProof, selectedShareProofStatement, type Selected
 import { isSelectedOutputShareStableAudioSelection } from "../src/model/selected-output-share-mp3-contract.ts";
 import { readNativeStableAudioRecipeProof } from "./native-stable-audio-share-proof.ts";
 import type { SelectedOutputShareMp3Operation } from "./selected-output-share-mp3-operation.ts";
+import { isStandaloneAuthMode } from "./auth-workos.ts";
 
 // The finite selected-share dispatcher exposes read/revoke only while creation
 // remains closed. There is no initializer, provider or budget entry here. The
@@ -334,7 +335,7 @@ async function readPublic(request: Request, env: WorkerEnv, rawToken: string, fi
     const selection = selectionOf(current);
     if (file && selection.output !== "audio" && selection.output !== "video" && selection.output !== "model3d") fail();
     operation = await beginMp3(selection, request.signal, deadline);
-    const principal: NativeRetainedIdentity = { userId: current.owner_id!, email: current.owner_email!, source: "openai-workspace" };
+    const principal: NativeRetainedIdentity = { userId: current.owner_id!, email: current.owner_email!, source: isStandaloneAuthMode(env) ? "forma-session" : "openai-workspace" };
     const value = await fresh(env, principal, selection, { title: current.review_title, expiresAt: current.expires_at }, operationSignal, operation);
     stable(); matches(current, value);
     const serialized = JSON.stringify(value.candidate.publicOutput);

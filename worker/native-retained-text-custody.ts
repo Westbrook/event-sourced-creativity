@@ -13,7 +13,9 @@ const EVENT_ROW_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 export const opaque = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u;
 const familySql = "'DocumentCreated','DocumentForked','DocumentRemoved','DocumentRestored','DocumentRenderCompleted','DocumentArtifactEdited'";
-export type NativeRetainedIdentity = Readonly<{ userId: string; email: string; source: "openai-workspace" }>;
+export type NativeRetainedIdentity = Readonly<{ userId: string; email: string; source: "openai-workspace" | "forma-session" }>;
+export const isNativeRetainedSource = (source: unknown): source is NativeRetainedIdentity["source"] =>
+  source === "openai-workspace" || source === "forma-session";
 
 export class Unavailable extends Error {}
 export const unavailable = () => new Unavailable("retained_story_unavailable");
@@ -24,11 +26,11 @@ export const hash = async (value: string) => Array.from(new Uint8Array(await cry
   byte => byte.toString(16).padStart(2, "0")).join("");
 
 /** This endpoint is hosted-principal-only; it does not provision even a local development account. */
-export function hostedIdentity(request: Request) {
+export function hostedIdentity(request: Request): NativeRetainedIdentity | null {
   const userId = request.headers.get("oai-authenticated-user-id");
   const email = request.headers.get("oai-authenticated-user-email");
   const cookie = request.headers.get("cookie") ?? "";
-  if (cookie.length > 8192 || cookie.split(";").some(part => /^(?:forma_project_context|forma_impersonation)(?:=|$)/u.test(part.trim()))) {
+  if (cookie.length > 8192 || cookie.split(";").some(part => /^(?:forma_project_context|forma_impersonation|__Host-forma-impersonation)(?:=|$)/u.test(part.trim()))) {
     throw new Unavailable("personal_principal_required");
   }
   if (!userId || !email || userId.length > 240 || email.length > 320 || bytes(userId) > 240 || bytes(email) > 320
@@ -301,7 +303,7 @@ export async function readNativeRetainedTextCustody(env: WorkerEnv, identity: Na
     if (env.DB !== database || env.FORMA_PILOT_COHORT_ID !== cohort || env.FORMA_ADMIN_EMAILS !== administrators) throw unavailable();
   };
   if (selection.output !== "short_story" && selection.output !== "scene" && selection.output !== "slides"
-    || identity.source !== "openai-workspace") throw unavailable();
+    || !isNativeRetainedSource(identity.source)) throw unavailable();
   const capturedIdentity = Object.freeze({ userId: identity.userId, email: identity.email, source: identity.source });
   const capturedSelection = Object.freeze({ output: selection.output, documentId: selection.documentId,
     artifactId: selection.artifactId, revision: selection.revision, contentSha256: selection.contentSha256 });

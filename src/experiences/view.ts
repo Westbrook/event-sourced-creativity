@@ -8,6 +8,7 @@ import type { DecisionValue, ExperienceValue, Interaction } from "./contracts.ts
 import type { ExperienceIntakeRuntime } from "./intake-runtime.ts";
 import { experienceOutputSettings, type ExperienceNativeHostAdapter, type ExperienceNativeHostSession } from "./native-host.ts";
 import { Model3dReferencePicker, VideoReferencePicker, VideoReferencePreview } from "./model3d-reference-picker.ts";
+import { platformSession } from "../platform/session-controller.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const item = document.createElement(tag); if (text !== undefined) item.textContent = text; if (className) item.className = className; return item;
@@ -44,7 +45,11 @@ export class ExperienceView {
     this.#root = root; this.runtime = runtime; this.#adapter = adapter; this.#display = display;
     const header = el("header", undefined, "experience-heading");
     const heading = el("div"); heading.append(el("span", "Forma", "experience-brand"), this.#message("h1", runtime.release.output.label), ["storyboard", "audio"].includes(runtime.release.output.output) ? this.#message("p", "Planned output: {scope}", undefined, () => ({ scope: display.translate(runtime.release.output.result) })) : this.#message("p", runtime.release.output.result));
-    header.append(heading);
+    const signOut = this.#message("button", "Sign out", "experience-button");
+    signOut.type = "button";
+    signOut.dataset.action = "sign-out";
+    signOut.addEventListener("click", () => { void platformSession.signOut(); });
+    header.append(heading, signOut);
     display.bindAttribute(this.#stage, "aria-label", "Direction preview"); display.bindAttribute(this.#controls, "aria-label", "Decisions");
     const workspace = el("div", undefined, "experience-workspace");
     if (runtime.release.output.output === "scene") {

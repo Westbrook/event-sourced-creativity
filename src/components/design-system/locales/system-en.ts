@@ -2295,6 +2295,7 @@ const messages: Record<string, string> = {
   "system.auto.17vprc3.11": "Open thread",
   "system.auto.18tv5hh.13": "OpenAI usable",
   "system.auto.1zk6n0.25": "OpenAI workspace identity",
+  "system.auto.1up9vpe.30": "Forma session (WorkOS AuthKit)",
   "system.auto.utz2zt.17": "Opened for review",
   "system.auto.18l0n5h.51": "Opened or compared without a later retention action",
   "system.auto.jip5v9.23": "Opening editable input…",

@@ -13,6 +13,7 @@ import { imageGenerationProgress } from '../model/image-generation-progress.ts';
 import { sharedIdeaOutputNotices } from '../model/shared-idea-output-freshness.ts';
 import { IdeaEditCanceled } from '../ui/shared-idea-choice.ts';
 import { attachIdeaEvents, ideaDocumentUses } from '../model/project-ideas.ts';
+import { platformSession } from '../platform/session-controller.ts';
 import './rejection-page.ts';
 import { stillPageTitle } from './page-title.ts';
 import { isIdeaPage, isPersonalAction, pageToolbarCandidates, withDocumentReturn, DOCUMENT_RETURN_REASON } from './local-policy.ts';
@@ -960,7 +961,7 @@ export class StillApp extends LitElement {
         ${this.renderQualityReview(disabled)}
         <div class="form-actions"><en-button variant="ghost" ?disabled=${disabled} @click=${()=>void this.updateActionSettings(async()=>{await this.actionContext.erase();this.client.position.intent='';this.client.position.goal=undefined;},'Saved suggestion history and remembered goal erased for this scope. New history is still saved when Save suggestion history is on.')}>Erase saved history and goal for ${scope}</en-button></div>
         ${this.actionSettingsMessage||this.actionContext.error?html`<p role="status">${this.actionSettingsMessage||this.actionContext.error}</p>`:nothing}
-      </section><en-button slot="footer" variant="secondary" ?disabled=${this.actionSettingsBusy} @click=${()=>this.closeActionSettings()}>Done</en-button>
+      </section><en-button slot="footer" variant="ghost" data-action="sign-out" ?disabled=${this.actionSettingsBusy} @click=${()=>void platformSession.signOut()}>Sign out</en-button><en-button slot="footer" variant="secondary" ?disabled=${this.actionSettingsBusy} @click=${()=>this.closeActionSettings()}>Done</en-button>
     </en-dialog>`;
   }
   private closeMode() { this.actionContext.cancel();this.toolbarMotion?.ensure();this.resetStep();this.error='';this.writeRoute();this.decide();this.focusContent(); }

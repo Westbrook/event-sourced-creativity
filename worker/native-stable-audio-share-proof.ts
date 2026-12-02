@@ -52,7 +52,7 @@ function identity(value: unknown): NativeRetainedIdentity {
   const data = closed(value, ["userId", "email", "source"]);
   if (typeof data.userId !== "string" || !data.userId || bytes(data.userId) > 240 || typeof data.email !== "string" || !data.email
     || bytes(data.email) > 320 || data.email !== data.email.toLowerCase() || /[\0-\u0020\u007f]/u.test(data.userId + data.email)
-    || data.source !== "openai-workspace") return fail();
+    || (data.source !== "openai-workspace" && data.source !== "forma-session")) return fail();
   return Object.freeze(data) as NativeRetainedIdentity;
 }
 function selection(value: unknown): NativeStableAudioSelection {

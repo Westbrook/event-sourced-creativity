@@ -15,6 +15,8 @@ import {
 } from "../worker/auth-workos.ts";
 import { resolveIdentity } from "../worker/principal-request-core.ts";
 import { imageQueueRequest, verifyImageQueueRequest } from "../worker/ordinary-image-queue-protocol.ts";
+import { envAllowlistMatches, resolveCohortUserIds } from "../worker/cohort-entitlements.ts";
+import { isNativeRetainedSource } from "../worker/native-retained-text-custody.ts";
 import workerEntry from "../worker/index.ts";
 import type { WorkerEnv } from "../worker/runtime.ts";
 import { migrateLocalDatabase, readLocalMigrations } from "../scripts/lib/local-migrations.mjs";
@@ -217,4 +219,28 @@ test("0079_still_semantic_index.sql scopes all 27 policy triggers with WHERE pre
   assert.doesNotMatch(sql, /SET invalidated=1,index_version=index_version\+1;/);
   const policyTriggers = sql.match(/CREATE TRIGGER IF NOT EXISTS creation_index_policy_/g) ?? [];
   assert.equal(policyTriggers.length, 27);
+});
+
+test("D1 cohort entitlements resolve active pilot_participants without wildcard rollout", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE users (user_id TEXT PRIMARY KEY, email TEXT NOT NULL);
+    CREATE TABLE pilot_participants (cohort_id TEXT NOT NULL, email TEXT NOT NULL, status TEXT NOT NULL);
+    INSERT INTO users (user_id, email) VALUES ('u_active', 'a@example.com'), ('u_paused', 'b@example.com'), ('u_other', 'c@example.com');
+    INSERT INTO pilot_participants (cohort_id, email, status) VALUES
+      ('cohort-1', 'a@example.com', 'active'),
+      ('cohort-1', 'b@example.com', 'revoked'),
+      ('cohort-2', 'c@example.com', 'active');
+  `);
+  const db = makeD1(sqlite);
+  const env = { DB: db, FORMA_PILOT_COHORT_ID: "cohort-1" } as unknown as WorkerEnv;
+  assert.equal(envAllowlistMatches("*", "u_active", env), false);
+  assert.equal(envAllowlistMatches("cohort", "u_active", env), true);
+  assert.equal(envAllowlistMatches("cohort", "u_active", { DB: db } as unknown as WorkerEnv), false);
+  assert.equal(envAllowlistMatches("u_active,u_other", "u_other", env), true);
+  assert.deepEqual(await resolveCohortUserIds(env, "cohort"), ["u_active"]);
+  assert.deepEqual(await resolveCohortUserIds(env, "u_other,u_active"), ["u_other", "u_active"]);
+  assert.equal(isNativeRetainedSource("forma-session"), true);
+  assert.equal(isNativeRetainedSource("openai-workspace"), true);
+  assert.equal(isNativeRetainedSource("local-development"), false);
 });

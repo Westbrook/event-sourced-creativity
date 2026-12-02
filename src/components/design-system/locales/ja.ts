@@ -1535,6 +1535,7 @@ const messages: Record<string, string> = {
   "account.signedInAs": "{name}としてログイン中",
   "account.isolation": "すべての変更には確認が必要で、この架空のアカウント内に限定されます。",
   "account.return": "自分のアカウントに戻る",
+  "account.signOut": "サインアウト",
   "account.signedIn": "ログイン中のユーザー",
   "account.identityLoading": "本人情報を読み込み中",
   "account.tools": "プラットフォームツール",

@@ -2298,6 +2298,7 @@ const messages: Record<string, string> = {
   "system.auto.17vprc3.11": "スレッドを開く",
   "system.auto.18tv5hh.13": "OpenAIを利用可能",
   "system.auto.1zk6n0.25": "OpenAIワークスペースの識別情報",
+  "system.auto.1up9vpe.30": "Formaセッション (WorkOS AuthKit)",
   "system.auto.utz2zt.17": "レビュー用に開きました",
   "system.auto.18l0n5h.51": "開封または比較後に保持操作が行われていません",
   "system.auto.jip5v9.23": "編集可能な入力を開いています…",

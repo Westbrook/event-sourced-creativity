@@ -1,4 +1,5 @@
 import type { WorkerEnv } from "./runtime.ts";
+import { envAllowlistMatches } from "./cohort-entitlements.ts";
 
 export const DOCUMENT_PROFILE_POLICY = "document-profile-v1";
 export const DOCUMENT_PROFILE_RECIPE = "native-document-palette-choice-v1";
@@ -48,8 +49,8 @@ const invalid = (): never => { throw new Error("document_profile_withdrawal_inva
 /** Deployment admission is additive to, never a substitute for, purpose-specific consent. No wildcard rollout. */
 export function documentProfileEnabled(env: WorkerEnv, actorUserId: string): boolean {
   return id(actorUserId) && env.FORMA_MEMORY_ENABLED === "true" && env.FORMA_MEMORY_PROFILE_ENABLED === "true"
-    && (env.FORMA_MEMORY_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean).includes(actorUserId)
-    && (env.FORMA_MEMORY_PROFILE_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean).includes(actorUserId);
+    && envAllowlistMatches(env.FORMA_MEMORY_USER_IDS, actorUserId, env)
+    && envAllowlistMatches(env.FORMA_MEMORY_PROFILE_USER_IDS, actorUserId, env);
 }
 
 type SchemaTable = { name: string; type: string };
