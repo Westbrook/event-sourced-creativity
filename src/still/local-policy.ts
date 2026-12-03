@@ -1,6 +1,7 @@
 import type { CreativeProjection } from '../model/events.ts';
-import type { Action, Position, RankingRow } from './decisions.ts';
+import type { Action, Position, RankingRow } from './decision-types.ts';
 import { editableIdea } from './composition.ts';
+import { fitSlots, reserveSlot } from './engine/core.ts';
 export const isPersonalAction=(id:string)=>id==='intent'||id==='user-settings';
 export const DOCUMENT_RETURN_REASON='Page navigation: return from the selected idea to review the whole document or choose an output.';
 export function isIdeaPage(pos:Pick<Position,'view'|'blockId'|'palette'>){return pos.view==='document'&&!!pos.blockId&&!pos.palette;}
@@ -11,10 +12,7 @@ export function pageToolbarCandidates<T extends {id:string}>(actions:T[],pos:Pic
 /** Reserve parent navigation without altering Jev scores or claiming a generation intent. */
 export function withDocumentReturn<T extends {id:string}>(actions:T[],eligible:T[],pos:Pick<Position,'view'|'blockId'|'palette'>,limit=4):T[]{
   const ordered=pageToolbarCandidates(actions,pos),parent=isIdeaPage(pos)?eligible.find(a=>a.id==='context'):undefined;
-  if(!parent||limit<1)return ordered.slice(0,Math.max(0,limit));
-  const rest=ordered.filter(a=>a.id!=='context');
-  const index=ordered[0]?.id==='context'||limit===1?0:Math.min(1,rest.length);
-  rest.splice(index,0,parent);return rest.slice(0,limit);
+  return reserveSlot(ordered,parent,1,limit);
 }
 export type LocalRule={id:string;reason:string};
 const formats=['image','short_story','scene','slides','storyboard','video','audio','model3d'];
@@ -88,12 +86,11 @@ export function evaluateLocalActions(candidates:Action[],p:CreativeProjection,po
     // Selection is assigned below in ranked order, not catalog order.
     return {id:a.id,questionId:`use_${a.id}`,reason,localReason,base:relevant?Math.max(1,3-index*.2):0,value:relevant?Math.max(1,3-index*.2):0,basis:'policy' as const,...(rank>=0?{rank:rank+1}:{}),selected:undefined as number|undefined};
   });
-  for(const action of ranked){const row=rows.find(r=>r.id===action.id)!;if(!rules.some(r=>r.id===action.id))continue;
-    if(selected.length>=4)row.reason='Four-action limit';
-    else if(action.group==='make'&&selected.some(a=>a.group==='make'))row.reason='One creation action limit';
-    else if(selected.filter(a=>a.group===action.group).length>=2)row.reason='Two actions per group limit';
-    else{selected.push(action);row.selected=selected.length;row.reason='';}
-  }
+  const ruleIds=new Set(rules.map(r=>r.id));
+  const fitted=fitSlots(ranked.filter(a=>ruleIds.has(a.id)),{maxTotal:4,defaultMaxPerGroup:2,maxPerGroup:{make:1},limitReasons:{maxTotal:'Four-action limit',perGroup:{make:'One creation action limit'},defaultGroup:'Two actions per group limit'}});
+  selected.push(...fitted.selected);
+  fitted.selected.forEach((action,index)=>{const row=rows.find(r=>r.id===action.id)!;row.selected=index+1;row.reason='';});
+  for(const [id,reason] of Object.entries(fitted.reasons)){const row=rows.find(r=>r.id===id);if(row)row.reason=reason;}
   if(!selected.length){
     const fallback=candidates.find(a=>a.id===(pos.view==='projects'?'new-project':'projects'));
     if(fallback){selected.push(fallback);const row=rows.find(r=>r.id===fallback.id)!;row.selected=1;row.reason='';row.localReason='A useful next step when no contextual suggestions apply';}

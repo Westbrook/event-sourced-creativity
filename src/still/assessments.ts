@@ -1,7 +1,7 @@
 import { inspectScoreAnswer } from './decision-answer.ts';
 import { ideasInDocument } from '../model/project-ideas.ts';
 import { foldEvents, type CreativeEvent } from '../model/events.ts';
-import type { Action, Answer, Position, Question } from './decisions.ts';
+import type { Action, Answer, Position, Question } from './decision-types.ts';
 import { destinationsFor, type Destination } from './use-in.ts';
 import { selectDecisionEvidence } from './decision-retrieval.ts';
 
@@ -68,7 +68,7 @@ export function refineMenu(selected:Action[],candidates:Action[],first:Record<st
   const insert=(action:Action,reason:string,questions:string[])=>{
     if(actions.some(a=>a.id===action.id))return;
     const evidence=questions.map(questionId=>({passId:questionId.startsWith('use_')?'assessment':passId,questionId}));
-    if(actions.length<4&&actions.filter(a=>a.group===action.group).length<2){actions.push(action);adjustments.push({actionId:action.id,reason,questions,passId,evidence});return;}
+    if(actions.length<4&&actions.filter(a=>a.group===action.group).length<2&&!(action.group==='make'&&actions.some(a=>a.group==='make'))){actions.push(action);adjustments.push({actionId:action.id,reason,questions,passId,evidence});return;}
     const index=actions.findLastIndex(a=>actions.filter(b=>a.group===b.group).length>1&&a.id!=='use-in');
     if(index<0)return;const removed=actions[index];const rest=actions.filter((_,i)=>i!==index);
     if(rest.filter(a=>a.group===action.group).length>=2||action.group==='make'&&rest.some(a=>a.group==='make'))return;

@@ -44,3 +44,26 @@ test('navigation detaches aborted pending work without discarding valid complete
  assert.equal((await cache.run('pending',async()=>({value:2}))).value.value,2);
  gate.resolve({value:3});await obsolete;assert.equal(cache.peek('pending').value.value,2);
 });
+
+test('bypass starts fresh work instead of joining stale pending load and caller abort detaches cleanly',async()=>{
+ const cache=new DecisionMemo({accept:()=>true});
+ const slow=pause(),fresh=pause();
+ const p1=cache.run('same',()=>slow.promise);
+ const p2=cache.run('same',()=>fresh.promise,true);
+ fresh.resolve({value:'fresh'});
+ assert.equal((await p2).cache.status,'bypass');
+ assert.equal(cache.peek('same').value.value,'fresh');
+ slow.resolve({value:'stale'});
+ await p1;
+ assert.equal(cache.peek('same').value.value,'fresh');
+
+ const shared=pause(),ctrlA=new AbortController(),ctrlB=new AbortController();
+ let upstream;
+ const a=cache.run('coalesced',sig=>{upstream=sig;return shared.promise;},{signal:ctrlA.signal});
+ const b=cache.run('coalesced',()=>shared.promise,{signal:ctrlB.signal});
+ ctrlA.abort();
+ await assert.rejects(a,{name:'AbortError'});
+ assert.equal(upstream.aborted,false);
+ shared.resolve({value:'ok'});
+ assert.equal((await b).value.value,'ok');
+});
