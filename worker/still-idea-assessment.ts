@@ -1,4 +1,5 @@
 import { DecisionBudget, decisionUsage } from '../src/still/decision-budget.ts';
+import type { AdapterErrorCategory } from '../src/still/engine/async.ts';
 import { selectDecisionEvidence } from '../src/still/decision-retrieval.ts';
 import type {CreativeProjection} from '../src/model/events.ts';
 import {IDEA_ACTIONS,IDEA_BENEFITS,ideaActionTargets} from '../src/still/idea-actions.ts';
@@ -10,7 +11,7 @@ import type {WorkerEnv} from './runtime.ts';
 import {decisionHash} from './still-decision-store.ts';
 const VERSION='ideas-3',TTL=5*60_000,LIMIT=8;
 const clean=(v:unknown,n=6000)=>typeof v==='string'?v.replace(/https?:\/\/\S+/g,'[linked resource]').slice(0,n):'';
-type Input={env:WorkerEnv;owner:string;scope:string;projection:CreativeProjection;position:Position;abilities:Abilities;head:number;history:unknown[];bypass:boolean;developer:boolean;budget?:DecisionBudget;evidenceExpiresAt?:number;goal?:string;persist?:boolean};
+type Input={env:WorkerEnv;owner:string;scope:string;projection:CreativeProjection;position:Position;abilities:Abilities;head:number;history:unknown[];bypass:boolean;developer:boolean;budget?:DecisionBudget;evidenceExpiresAt?:number;goal?:string;persist?:boolean;onError?:(category:AdapterErrorCategory,operation:string)=>void};
 export function prepareIdeaAssessment(input:Input){
  const {projection:p,position:pos,abilities,head}=input;
  if(pos.view!=='document'||pos.palette)return;
@@ -66,7 +67,7 @@ export async function assessIdeas(plan:IdeaAssessmentPlan,passes:DecisionPass[])
    if(saved?.version===VERSION&&record.actions.every(id=>saved.actions?.[id]?.status==='Answered'&&Number.isFinite(saved.actions[id].assessedAt)&&Number.isFinite(saved.actions[id].probability)&&saved.actions[id].probability>=0&&saved.actions[id].probability<=1)){
     report.blocks.find(b=>b.id===record.id)!.actions=Object.fromEntries(record.actions.map(id=>[id,{...saved.actions[id],cached:true}]));hit=true;
    }
-  }catch{/* Cache availability never blocks assessment. */}
+  }catch{input.onError?.('storage-error','ideaCacheRead');}
   return {record,key,hit};
  }));
  const misses=entries.filter(e=>!e.hit),questions:Record<string,Question>={},bindings:Record<string,{blockId:string;action:string}>={};
@@ -83,12 +84,12 @@ export async function assessIdeas(plan:IdeaAssessmentPlan,passes:DecisionPass[])
    if(input.developer)pass.exchange={requestId:crypto.randomUUID(),requestedAt:new Date().toISOString(),request:JSON.parse(body)};
    const response=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',headers:{authorization:`Bearer ${env.JEV_API_KEY}`,'content-type':'application/json'},body,signal:budget.signal(repair?3000:6000)});
    if(pass.exchange)pass.exchange.responseStatus=response.status;
-   if(!response.ok){reason=response.status===429||response.status===529?'Provider busy':`Provider HTTP ${response.status}`;return;}
+   if(!response.ok){const busy=response.status===429||response.status===529;input.onError?.(busy?'rate-limited':'transport-error','assessIdeas');reason=busy?'Provider busy':`Provider HTTP ${response.status}`;return;}
    const value=await response.json() as {model?:string;usage?:unknown;answers?:Record<string,Answer>};
    pass.usage=decisionUsage(value.usage);pass.model=typeof value.model==='string'?value.model.slice(0,100):undefined;
-   if(!value.answers||typeof value.answers!=='object'||Array.isArray(value.answers)){reason='Missing answers';return;}
+   if(!value.answers||typeof value.answers!=='object'||Array.isArray(value.answers)){input.onError?.('invalid-schema','assessIdeas');reason='Missing answers';return;}
    answers=value.answers;pass.status='answered';pass.model=typeof value.model==='string'?value.model.slice(0,100):undefined;
-  }catch{reason=budget.reason()??'Request failed or timed out';}
+  }catch{const budgetReason=budget.reason();input.onError?.(budgetReason==='cancelled'?'aborted':budgetReason==='latency_budget'?'timeout':'transport-error','assessIdeas');reason=budgetReason??'Request failed or timed out';}
   finally{
    pass.reason=reason||undefined;pass.elapsedMs=Date.now()-at;
    pass.questions=Object.entries(qs).map(([id,question])=>({id,question,asked:pass.status!=='skipped',...inspectAnswer(question,answers[id])}));
@@ -101,9 +102,9 @@ export async function assessIdeas(plan:IdeaAssessmentPlan,passes:DecisionPass[])
  if(persist)await Promise.all(misses.map(async({record,key})=>{
   const actions=report.blocks.find(b=>b.id===record.id)!.actions;if(!Object.values(actions).every(a=>a.status==='Answered'))return;
   const expiresAt=Math.min(Date.now()+TTL,input.evidenceExpiresAt??Infinity);if(expiresAt<=Date.now())return;
-  try{await env.DB.prepare('INSERT OR REPLACE INTO still_decision_cache(cache_key,owner_id,created_at,expires_at,body) VALUES(?,?,?,?,?)').bind(key,owner,Date.now(),expiresAt,JSON.stringify({version:VERSION,actions})).run();}catch{/* Cache maintenance is best effort. */}
+  try{await env.DB.prepare('INSERT OR REPLACE INTO still_decision_cache(cache_key,owner_id,created_at,expires_at,body) VALUES(?,?,?,?,?)').bind(key,owner,Date.now(),expiresAt,JSON.stringify({version:VERSION,actions})).run();}catch{input.onError?.('storage-error','ideaCacheWrite');}
  }));
- if(persist)try{await env.DB.prepare("DELETE FROM still_decision_cache WHERE owner_id=? AND cache_key LIKE 'idea:%' AND (expires_at<=? OR cache_key NOT IN (SELECT cache_key FROM still_decision_cache WHERE owner_id=? AND cache_key LIKE 'idea:%' ORDER BY created_at DESC LIMIT 160))").bind(owner,Date.now(),owner).run();}catch{/* Cache maintenance is best effort. */}
+ if(persist)try{await env.DB.prepare("DELETE FROM still_decision_cache WHERE owner_id=? AND cache_key LIKE 'idea:%' AND (expires_at<=? OR cache_key NOT IN (SELECT cache_key FROM still_decision_cache WHERE owner_id=? AND cache_key LIKE 'idea:%' ORDER BY created_at DESC LIMIT 160))").bind(owner,Date.now(),owner).run();}catch{input.onError?.('storage-error','ideaCachePrune');}
  return summarize(plan);
 }
 export function ideaAssessmentAnswers(report:IdeaAssessment){

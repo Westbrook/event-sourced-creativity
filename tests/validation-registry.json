@@ -1393,6 +1393,7 @@
     "tests/still-diagnostics-api.test.mjs": "runtime",
     "tests/still-diagnostics.test.mjs": "source",
     "tests/still-direct-create.test.mjs": "source",
+    "tests/still-engine.test.ts": "source",
     "tests/still-experiment-api.test.mjs": "runtime",
     "tests/still-fast-reads.test.mjs": "runtime",
     "tests/still-format-api.test.mjs": "runtime",
@@ -1552,7 +1553,7 @@
       "reason": "Replaces the imported fixture dist worker reference with worker/index.ts before executing it."
     }
   },
-  "classificationInput": "b15f29bd05576270051936d6997e54ba78b03190a83466a423f177583bbd0852",
+  "classificationInput": "4bf587513c617d3d1e766263b90ce857ba2c3970752460a94dbaf958d029b658",
   "browserConfigs": [
     "playwright.a11y.config.mjs",
     "playwright.activity-accounting-lifetime.config.mjs",
@@ -11560,6 +11561,13 @@
       "owner": "Forma domain maintainer: still",
       "lane": "source",
       "command": "node scripts/validation.mjs source tests/still-direct-create.test.mjs",
+      "resource": "isolated Node process",
+      "evidence": "Named positive and negative cases in this suite; TAP leaf outcomes and timings in the run receipt"
+    },
+    "tests/still-engine.test.ts": {
+      "owner": "Forma domain maintainer: still",
+      "lane": "source",
+      "command": "node scripts/validation.mjs source tests/still-engine.test.ts",
       "resource": "isolated Node process",
       "evidence": "Named positive and negative cases in this suite; TAP leaf outcomes and timings in the run receipt"
     },

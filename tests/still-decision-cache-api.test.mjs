@@ -53,3 +53,47 @@ test('cache reuse is fenced by current consent and personal/shared authorization
   const denied=await request();assert.equal(denied.status,428);assert.equal((await denied.json()).cache,undefined);assert.equal(calls,3);
  }finally{globalThis.fetch=saved;Date.now=now;await f.drainBackground();f.close();}
 });
+
+test('coalesced worker decision survives first caller abort and emits PII-free structured telemetry when developer is false',async()=>{
+ const f=await createSceneCostFixture(1,'visual'),saved=globalThis.fetch,savedInfo=console.info,now=Date.now;
+ let clock=now()+2_900_000,calls=0,release,entered;
+ const logs=[];
+ Date.now=()=>clock;f.env.JEV_API_KEY='cache-abort-test';
+ console.info=(...args)=>{logs.push(args.map(String).join(' '));};
+ globalThis.fetch=async(_url,init)=>{
+  calls++;entered?.();
+  if(gate)await new Promise((resolve,reject)=>{
+   if(init?.signal?.aborted)return reject(new Error('aborted'));
+   init?.signal?.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});
+   gate.then(resolve,reject);
+  });
+  return Response.json({model:'simulated-jev',answers:{fit_image:{type:'score',score:3,confidence:.9}}});
+ };
+ let gate;
+ const payload={view:'choose-format',projectId:f.projectId,documentId:f.documentId,developer:false,intent:'abort-isolation'};
+ try{
+  const ready=new Promise(r=>{entered=r;});gate=new Promise(r=>{release=r;});
+  const ctrlA=new AbortController();
+  const reqA=f.request('/api/still/decision',{...f.json(payload),signal:ctrlA.signal});
+  await ready;
+  const reqB=f.request('/api/still/decision',f.json(payload));
+  await new Promise(r=>setTimeout(r,80));
+  ctrlA.abort();
+  await assert.rejects(reqA,{name:'AbortError'});
+  release();
+  const resB=await reqB;
+  assert.equal(resB.status,200);
+  const bodyB=await resB.json();
+  assert.equal(bodyB.source,'jev');
+  assert.equal(bodyB.cache.status,'shared');
+  assert.equal(bodyB.trace,undefined);
+  assert.equal(calls,1);
+  const traceLine=logs.find(line=>line.includes('"event":"still.decision"'));
+  assert.ok(traceLine,'expected structured still.decision log when developer is false');
+  const parsed=JSON.parse(traceLine);
+  assert.equal(parsed.source,'jev');
+  assert.equal(parsed.cacheStatus,'shared');
+  assert.equal(typeof parsed.traceId,'string');
+  assert.doesNotMatch(traceLine,/abort-isolation|cache-abort-test/);
+ }finally{release?.();console.info=savedInfo;globalThis.fetch=saved;Date.now=now;await f.drainBackground();f.close();}
+});

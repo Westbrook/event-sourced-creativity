@@ -1,5 +1,5 @@
 import type { CreativeBlock, CreativeProjection } from '../model/events.ts';
-import type { Action, Position, Question } from './decisions.ts';
+import type { Action, Position, Question } from './decision-types.ts';
 import { editableIdea } from './composition.ts';
 
 export const IDEA_ACTIONS = ['split-context','research-context','find-references','supply-reference'] as const;

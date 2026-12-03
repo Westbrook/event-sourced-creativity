@@ -1,23 +1,22 @@
 import { ACTION_METADATA_VERSION, ACTION_METADATA_GUIDANCE, describeAction } from './action-metadata.ts';
 import { inspectDecisionAnswer, inspectScoreAnswer } from './decision-answer.ts';
 import { decisionEvidenceCoverage, evidenceRows, type EvidenceSource } from './decision-evidence.ts';
-import { cleanExplicitGoal, cleanSurfaceContext, type ExplicitGoal, type SurfaceContext } from './workflow-state.ts';
+import { cleanExplicitGoal, cleanSurfaceContext } from './workflow-state.ts';
 import { IDEA_ACTIONS, ideaActionTargets, ideaBenefitQuestions } from './idea-actions.ts';
 import { nextBestQuestion, toolbarDecisionContext } from './next-best.ts';
 import { evaluateLocalActions, isPersonalAction, localFormatRules, pageToolbarCandidates } from './local-policy.ts';
-import type { GenerationDecisionContext } from './generation-decision.ts';
-import type { PaletteFeedback } from './palette-feedback.ts';
+import type { Abilities, Action, Answer, Position, Question, RankingRow } from './decision-types.ts';
 import type { StillActionContext } from './action-outcomes.ts';
 import { activePreferenceEvidence, actorEvidence, historyEvidenceExpiresAt, preparedHistory, historySummary, compactHistoryEvent } from './history.ts';
 import { editableIdea } from './composition.ts';
+import { fitSlots } from './engine/core.ts';
+import { trimToBudget, utf8JsonBytes } from './engine/context.ts';
 import { isContextCompositionRelation } from '../model/combined-context.ts';
 import { parseDocumentArtifactContent } from '../model/document-artifacts.ts';
 import { foldEvents, type CreativeEvent, type CreativeProjection } from '../model/events.ts';
 
+export type { Abilities, Action, Answer, Position, Question, RankingRow };
 export const POLICY_VERSION = 'still-26';
-export type Position = { projectId: string; documentId: string; blockId: string; outputId: string; view: string; intent: string; recentActions: string[]; itemIndex?: number; actionLimit?:number; palette?:PaletteFeedback; generation?:GenerationDecisionContext; surfaceContext?:SurfaceContext; goal?:ExplicitGoal };
-export type Abilities = { author: boolean; generate: boolean; projectCreate: boolean; formats: string[] };
-export type Action = { id: string; label: string; group: 'navigate' | 'write' | 'context' | 'make' | 'reflect'; description: string };
 export const ACTIONS: readonly Action[] = [
   { id: 'inspect-rejection', label: 'Inspect failure', group: 'reflect', description: 'Read the failed generation’s retained prompt, original context, provider error and request identifiers, timing, and usage evidence to understand what happened before changing inputs or paying for another attempt. Does not generate or bypass a refusal.' },
   { id: 'view-output', label: 'View attempt status', group: 'navigate', description: 'Return from rejection inspection to this generation’s output/status page. A rejected attempt may have no output; this does not retry it.' },
@@ -102,7 +101,6 @@ export function eligibleActions(p: CreativeProjection, pos: Position, abilities:
   return evaluateEligibility(p, pos, abilities).filter(row => row.eligible).map(row => row.action);
 }
 
-export type Question = { type: 'noul'; instructions: string } | { type: 'score'; instructions: string; criteria: string[] } | { type: 'choice'; instructions: string; criteria: Record<string, string> };
 // Atomic creative judgments. IDs are never relied upon as model instructions.
 export const CREATIVE_QUESTIONS = {
   manage_ideas: 'Is the user currently collecting, understanding, organizing, or refining ideas without asking for a generated result?',
@@ -257,8 +255,6 @@ export function comprehensiveQuestionsFor(candidates: Action[], position?: Posit
   } as Record<string,Question>;
 }
 
-export type Answer = { type?: string; score?: number; confidence?: number; noul?: number; choice?: string; probabilities?: Record<string, number> };
-export type RankingRow = { id: string; questionId: string; reason: string; localReason?:string; base?: number; basis?: 'jev' | 'policy'; adjustments?: { label: string; delta: number; questions: string[] }[]; value?: number; rank?: number; selected?: number };
 export function evaluateFormats(candidates: Action[], answers: Record<string, Answer> = {}) {
   const rows: RankingRow[] = candidates.map(a => {
     const answer = inspectScoreAnswer(answers[`fit_${a.id}`]);
@@ -385,15 +381,11 @@ export function evaluateActions(candidates: Action[], pos: Position, answers: Re
     Object.assign(row,{base:valid?answer.score!:base,basis:valid?'jev':'policy',adjustments:adjustments.filter(x=>x.delta!==0),value});
     return { a, value, row };
   }).sort((a, b) => b.value - a.value);
-  const chosen: Action[] = [];
-  ranked.forEach(({a,row},index) => {
-    row.rank=index+1;
-    if(chosen.length===4)row.reason='Four-action limit';
-    else if(a.group==='make'&&chosen.some(x=>x.group==='make'))row.reason='One creation action limit';
-    else if(chosen.filter(x=>x.group===a.group).length>=2)row.reason='Two actions per group limit';
-    else { chosen.push(a); row.selected=chosen.length; }
-  });
-  return { selected:chosen, ranked:ranked.map(row=>row.a), rows, modelRanked };
+  ranked.forEach(({row},index) => { row.rank=index+1; });
+  const fitted=fitSlots(ranked.map(entry=>entry.a),{maxTotal:4,defaultMaxPerGroup:2,maxPerGroup:{make:1},limitReasons:{maxTotal:'Four-action limit',perGroup:{make:'One creation action limit'},defaultGroup:'Two actions per group limit'}});
+  fitted.selected.forEach((action,index)=>{const row=rows.find(r=>r.id===action.id)!;row.selected=index+1;});
+  for(const [id,reason] of Object.entries(fitted.reasons)){const row=rows.find(r=>r.id===id);if(row)row.reason=reason;}
+  return { selected:fitted.selected, ranked:ranked.map(row=>row.a), rows, modelRanked };
 }
 export function selectActions(candidates: Action[], pos: Position, answers: Record<string, Answer> = {}, projection?:CreativeProjection): Action[] {
   return evaluateActions(candidates,pos,answers,projection).selected;
@@ -477,7 +469,7 @@ export function buildDecisionState(events: CreativeEvent[], position: Position, 
     'preferences':{total:preferences.active.length,rows:evidenceRows(preferences.active,b=>b.id??String(b.source.sequence)),upstreamBounded:true},
     'actionContext.observations':{total:observations.length,rows:evidenceRows(observations,o=>o.id),upstreamBounded:!!actionContext?.coverage.hasMore},
   };
-  const byteSize=()=>{
+  const finalizeCoverage=()=>{
     const h=state.history;
     h.coverage.included={recent:h.recent.length,recentCreative:h.recentCreative.length,focused:h.focused.length,milestones:h.milestones.length};
     h.coverage.sampledEvents=new Set([...h.recent,...h.recentCreative,...h.focused,...h.milestones].map(e=>e.sequence)).size;
@@ -501,25 +493,41 @@ export function buildDecisionState(events: CreativeEvent[], position: Position, 
     state.focus.coverage.omittedNodes=state.evidenceCoverage.sections['focus.nodes'].omitted;
     state.focus.coverage.omittedRelations=state.evidenceCoverage.sections['focus.relations'].omitted;
     state.focus.coverage.omittedLocked=state.evidenceCoverage.sections['focus.lockedConstraints'].omitted;
-    return new TextEncoder().encode(JSON.stringify(state)).byteLength;
+  };
+  const trimField=(current:string|undefined,limit:number)=>{
+    if(!current||current.length<=limit)return {value:current,saved:0};
+    const next=current.slice(0,limit);
+    return {value:next,saved:utf8JsonBytes(current)-utf8JsonBytes(next)};
   };
   // Reduce broad samples before selected work and explicit constraints. Every loss is disclosed.
-  const samples=[state.history.recent,state.history.focused,state.history.milestones,state.reusableContext,state.active.artifacts,state.active.outputs,state.history.projects];
-  for(const sample of samples){const minimum=sample===state.history.recent||sample===state.history.focused?1:0;while(byteSize()>20_000&&sample.length>minimum)sample.shift();}
-  while(byteSize()>20_000&&state.active.blocks.length>1)state.active.blocks.pop();
-  while(byteSize()>20_000&&state.actionContext.observations.some(o=>o.kind!=='feedback'))state.actionContext.observations.splice(state.actionContext.observations.findIndex(o=>o.kind!=='feedback'),1);
-  while(byteSize()>20_000&&state.history.recentCreative.length>1)state.history.recentCreative.shift();
-  while(byteSize()>20_000&&state.focus.provenance.length)state.focus.provenance.pop();
-  while(byteSize()>20_000&&state.focus.groups.length)state.focus.groups.pop();
-  if(byteSize()>20_000)for(const rows of [state.history.recent,state.history.focused,state.history.milestones,state.history.recentCreative])for(const row of rows){row.text=row.text?.slice(0,120);row.direction=row.direction?.slice(0,80);}
-  if(byteSize()>20_000)state.active.blocks.forEach(b=>{b.text=b.text.slice(0,240);});
-  if(byteSize()>20_000&&state.selectedWork)state.selectedWork.text=state.selectedWork.text.slice(0,1000);
-  while(byteSize()>20_000&&state.focus.nodes.length>1)state.focus.nodes.pop();
-  while(byteSize()>20_000&&state.focus.relations.length)state.focus.relations.pop();
-  while(byteSize()>20_000&&state.actionContext.observations.length)state.actionContext.observations.shift();
-  while(byteSize()>20_000&&state.preferences.active.length)state.preferences.active.shift();
-  while(byteSize()>20_000&&state.focus.lockedConstraints.length>1)state.focus.lockedConstraints.pop();
+  const trimmed=trimToBudget({
+    value:state,
+    maxBytes:20_000,
+    finalizeCoverage,
+    steps:[
+      {kind:'shift',items:state.history.recent,minLength:1},
+      {kind:'shift',items:state.history.focused,minLength:1},
+      {kind:'shift',items:state.history.milestones,minLength:0},
+      {kind:'shift',items:state.reusableContext,minLength:0},
+      {kind:'shift',items:state.active.artifacts,minLength:0},
+      {kind:'shift',items:state.active.outputs,minLength:0},
+      {kind:'shift',items:state.history.projects,minLength:0},
+      {kind:'pop',items:state.active.blocks,minLength:1},
+      {kind:'splice-where',items:state.actionContext.observations,predicate:o=>(o as {kind?:string}).kind!=='feedback'},
+      {kind:'shift',items:state.history.recentCreative,minLength:1},
+      {kind:'pop',items:state.focus.provenance,minLength:0},
+      {kind:'pop',items:state.focus.groups,minLength:0},
+      {kind:'shorten',apply:()=>{let saved=0;for(const rows of [state.history.recent,state.history.focused,state.history.milestones,state.history.recentCreative])for(const row of rows){const t=trimField(row.text,120);row.text=t.value;saved+=t.saved;const d=trimField(row.direction,80);row.direction=d.value;saved+=d.saved;}return saved;}},
+      {kind:'shorten',apply:()=>{let saved=0;for(const b of state.active.blocks){const t=trimField(b.text,240);b.text=t.value??'';saved+=t.saved;}return saved;}},
+      {kind:'shorten',apply:()=>{if(!state.selectedWork)return 0;const t=trimField(state.selectedWork.text,1000);state.selectedWork.text=t.value??'';return t.saved;}},
+      {kind:'pop',items:state.focus.nodes,minLength:1},
+      {kind:'pop',items:state.focus.relations,minLength:0},
+      {kind:'shift',items:state.actionContext.observations,minLength:0},
+      {kind:'shift',items:state.preferences.active,minLength:0},
+      {kind:'pop',items:state.focus.lockedConstraints,minLength:1},
+    ],
+  });
   // A pathological fixed payload is surfaced to the server; never silently dispatch over budget.
-  state.evidenceCoverage.budgetExceeded=byteSize()>20_000;
+  state.evidenceCoverage.budgetExceeded=trimmed.budgetExceeded;
   return { state, candidates, projection: p };
 }

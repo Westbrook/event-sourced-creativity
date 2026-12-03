@@ -24,11 +24,12 @@ export type DecisionPass={id:string;parentId?:string;label:string;status:'answer
 export function decisionDiagnostics(p: CreativeProjection, position: Position, abilities: Abilities, options: {
   opportunities?:IdeaAssessment; head: number; source: string; reason?: string; model?: string; answers?: Record<string,Answer>;
   localEvents?: ReturnType<typeof compactHistoryEvent>[]; asked?: boolean; artifactKind?: string; coverage?: unknown; observedAnswers?: Record<string,Answer>; exchange?:DecisionExchange; passes?:DecisionPass[]; presentation?:Record<string,Emphasis>; adjustments?:MenuAdjustment[]; recommended?:string[]; metrics?:Record<string,unknown>;
+  eligibility?: ReturnType<typeof evaluateEligibility>; evaluation?: ReturnType<typeof evaluateActions> | ReturnType<typeof evaluateFormats>;
 }) {
-  const eligibility=evaluateEligibility(p,position,abilities), candidates=eligibility.filter(r=>r.eligible).map(r=>r.action);
+  const eligibility=options.eligibility??evaluateEligibility(p,position,abilities), candidates=eligibility.filter(r=>r.eligible).map(r=>r.action);
   const questions=questionsFor(candidates,position,options.artifactKind), answers=options.answers??{};
   const formats=position.view==='choose-format'&&!position.palette;
-  const evaluation=formats?evaluateFormats(candidates,answers):evaluateActions(candidates,position,answers,p);
+  const evaluation=options.evaluation??(formats?evaluateFormats(candidates,answers):evaluateActions(candidates,position,answers,p));
   if (formats) {
     const order=rankAllFormats(candidates,answers,{projection:p,position});
     evaluation.selected=order.slice(0,3);

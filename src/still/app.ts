@@ -199,7 +199,7 @@ export class StillApp extends LitElement {
   private decisionPosition():Position {const generation=['generation','rejection'].includes(this.client.position.view)?generationDecisionContext(this.selectedGeneration()):undefined;return {...this.client.position,surfaceContext:this.semanticSurface(),...(generation?{generation:{...generation,canStartNew:generation.canStartNew&&!this.client.pendingGeneration&&!this.client.hasUnconfirmedWrite}}:{})};}
   private decisionBody(extra:Record<string,unknown>={}){return {...this.decisionPosition(),...extra,...(this.developer?{developer:true}:{})};}
   private async requestDecision(body:Record<string,unknown>,bypass=false,timeout?:number,onInitial?:(value:DecisionResponse)=>void,signal?:AbortSignal){
-    const result=await this.decisionMemory.run(this.decisionKey(body),()=>fetchDecision({...body,...(bypass?{cacheBypass:true}:{})},onInitial,timeout,signal),bypass);
+    const result=await this.decisionMemory.run(this.decisionKey(body),upstreamSignal=>fetchDecision({...body,...(bypass?{cacheBypass:true}:{})},onInitial,timeout,upstreamSignal),{bypass,signal});
     return result.cache.status==='hit'||result.cache.status==='shared'?{...result.value,cache:{...result.cache,layer:'browser' as const}}:result.value;
   }
   private ideaAssessment?:IdeaAssessment;
